@@ -23,7 +23,7 @@ quota_is_active() {
     local app
     app=$(aerospace list-windows --focused --format '%{app-name}' 2>/dev/null)
     case "$app" in
-        Ghostty|Terminal|iTerm2|Alacritty|WezTerm|kitty|Warp|Termius) return 0 ;;
+        Rex|Ghostty|Terminal|iTerm2|Alacritty|WezTerm|kitty|Warp|Termius) return 0 ;;
         *) return 1 ;;
     esac
 }

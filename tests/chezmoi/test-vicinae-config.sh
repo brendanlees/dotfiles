@@ -46,7 +46,7 @@ notes_command = 'bash "$HOME/.local/share/vicinae/scripts/obsidian-daily.sh"'
 terminal_command = 'bash "$HOME/.config/aerospace/focus-terminal.sh"'
 providers = profile.get("providers", {})
 
-# Alt+N and Alt+T must not interfere with each other's Ghostty windows.
+# Alt+N and Alt+T must not interfere with each other's Rex windows.
 # Keep these launcher regressions with the binding's existing contract owner.
 fake_tool = r'''#!/usr/bin/env python3
 import fcntl, json, os, sys, time
@@ -60,22 +60,29 @@ if tool == "lockf":
     except BlockingIOError:
         sys.exit(75)
     sys.exit(0)
+if tool == "rex":
+    # rex may autostart a server, which must not inherit the launch lock.
+    try:
+        os.fstat(9)
+    except OSError:
+        pass
+    else:
+        raise AssertionError("rex inherited launch lock")
 
-# The local headless server starts in the background; serialize fixture state.
+NEW = 43
 with open(os.environ["FAKE_STATE"] + ".lock", "w") as guard:
     fcntl.flock(guard, fcntl.LOCK_EX)
     state_file = Path(os.environ["FAKE_STATE"])
     state = json.loads(state_file.read_text())
-    target = args[:2] if tool == "herdr" and args[:1] in (["--machine"], ["--session"]) else []
-    args = args[len(target):]
     with open(os.environ["FAKE_LOG"], "a") as log:
         log.write(json.dumps([tool, *args]) + "\n")
-    if tool == "ssh":
-        sys.exit("notes launcher must not use SSH")
-    elif tool in ("pkill", "kill"):
-        sys.exit("must not disconnect another client")
-    elif tool == "sleep":
+    def session(session_id):
+        return next(s for s in state["sessions"] if s["session_id"] == session_id)
+    if tool == "sleep":
         pass
+    elif tool == "open":
+        assert args == ["-a", "Rex"]
+        state["app"] = True
     elif tool == "aerospace":
         if args[:1] == ["list-windows"]:
             assert args == ["list-windows", "--all", "--format",
@@ -98,92 +105,89 @@ with open(os.environ["FAKE_STATE"] + ".lock", "w") as guard:
             state["focused"] = int(args[2])
         else:
             raise AssertionError(args)
-    elif tool == "osascript":
-        script = sys.stdin.read()
-        assert 'tell application "Ghostty"' in script
-        if args == ["-"]:
-            assert "set terminalWindow to new window" in script
-            assert "activate window terminalWindow" in script
-            if state.get("osascript_failed"):
-                sys.exit("Ghostty unavailable")
-            state["windows"].append({
-                "window-id": 43, "app-bundle-id": "com.mitchellh.ghostty", "window-title": " ",
-            })
-            state["focused"] = 43
-        else:
-            assert "set name override of notesTab to item 2 of argv" in script
-            assert "set name override of focused terminal of notesTab to item 2 of argv" in script
-            assert state["focused_tab"] == next(t["tab_id"] for t in state["tabs"] if t["label"] == "notes")
-            state["pending_window"] = {
-                "window-id": 42, "app-bundle-id": "com.mitchellh.ghostty", "window-title": args[2],
-            }
-    elif tool == "nohup":
-        # Background servers must not inherit the launch lock.
-        try:
-            os.fstat(9)
-        except OSError:
-            pass
-        else:
-            raise AssertionError("headless server inherited launch lock")
-        assert args == ["herdr", "--session", "ov", "server"]
+    elif args[:2] == ["ls", "--json"]:
+        print(json.dumps({"sessions": [{k: s[k] for k in ("session_id", "label")} for s in state["sessions"]]}))
+    elif args[:3] == ["client", "ls", "--json"]:
+        print(json.dumps({"clients": [{}, *([{"info": {"kind": "app"}}] if state["app"] else [])]}))
+    elif args[:1] == ["new"]:
+        assert args == ["new", "notes", "-c", str(Path.home() / "Notes/Obsidian/PKM"), "--window", "notes", "--json"]
         assert Path.cwd() == (Path.home() / "Notes/Obsidian/PKM").resolve()
-        state["running"] = not state.get("start_failed", False)
-    elif args == ["machine", "list", "--json"]:
-        sys.exit("notes launcher must not query saved SSH machines")
+        state["sessions"].append({"session_id": "session:notes", "label": "notes", "foreground": "login"})
+        print(json.dumps({"session_id": "session:notes"}))
+    elif args[:2] == ["session", "inspect"]:
+        assert args[3:] == ["--json"]
+        session(args[2])
+        print(json.dumps({"active_window_id": "window:b", "windows": [
+            {"window_id": "window:a", "focused_block_id": "block:a"},
+            {"window_id": "window:b", "focused_block_id": "block:notes"},
+        ]}))
+    elif args[:2] == ["block", "call"]:
+        assert args[2:] == ["-s", "session:notes", "-b", "block:notes", "process"]
+        notes = session("session:notes")
+        if notes["foreground"] == "login" and state.get("shell_delay", 0):
+            state["shell_delay"] -= 1
+        elif notes["foreground"] == "login":
+            notes["foreground"] = "-zsh"
+        print(json.dumps({"foreground": {"argv0": notes["foreground"]}} if notes["foreground"] else {}))
+    elif args[:1] == ["send"]:
+        assert args[1:5] == ["-s", "session:notes", "-b", "block:notes"]
+        session("session:notes")["foreground"] = "nvim"
+    elif args[:1] == ["send-key"]:
+        assert args[1:] == ["-s", "session:notes", "-b", "block:notes", "enter"]
+    elif args == ["do", "client.window.new"]:
+        if not state["app"]:
+            sys.exit("no Rex app is connected")
+        # Rex opens each new window on a fresh session.
+        for label in state.get("new_sessions", ["shy-savanna"]):
+            state["sessions"].append({"session_id": "session:" + label, "label": label, "foreground": "-zsh"})
+        state["pending_window"] = {
+            "window-id": NEW, "app-bundle-id": "com.superlogical.rex", "window-title": "zsh ~ - shy-savanna",
+        }
+    elif args[:2] == ["do", "session.select"]:
+        # Rex shows the session in whichever window is focused.
+        assert state.get("focused") == NEW, "selected a session in the wrong window"
+        label = session(args[2].removeprefix("session_id="))["label"]
+        next(w for w in state["windows"] if w["window-id"] == NEW)["window-title"] = "notes - " + label
+    elif args[:1] == ["kill"]:
+        state["killed"] = state.get("killed", []) + args[1:]
+        state["sessions"] = [s for s in state["sessions"] if s["session_id"] not in args[1:]]
     else:
-        assert tool == "herdr" and target == ["--session", "ov"], (tool, target)
-        if not state["running"]:
-            sys.exit("server_not_running")
-        result = {}
-        if args[:2] == ["tab", "list"]:
-            result = {"tabs": state["tabs"]}
-        elif args[:2] == ["pane", "list"]:
-            result = {"panes": state["panes"]}
-        elif args[:2] == ["pane", "process-info"]:
-            result = {"process_info": state.get("process_info", {
-                "shell_pid": 10, "foreground_process_group_id": 20 if state["busy"] else 10,
-            })}
-        elif args[:2] == ["workspace", "create"]:
-            assert args[2:] == ["--label", "notes", "--cwd", str(Path.home() / "Notes/Obsidian/PKM")]
-            state["tabs"].append({"tab_id": "w9:t1", "label": "1"})
-            state["panes"].append({"pane_id": "w9:p1", "tab_id": "w9:t1"})
-            result = {"tab": {"tab_id": "w9:t1"}, "root_pane": {"pane_id": "w9:p1"}}
-        elif args[:2] == ["tab", "rename"]:
-            next(tab for tab in state["tabs"] if tab["tab_id"] == args[2])["label"] = args[3]
-        elif args[:2] == ["tab", "focus"]:
-            state["focused_tab"] = args[2]
-        elif args[:2] == ["pane", "run"]:
-            state["busy"] = True
-        else:
-            raise AssertionError(args)
-        print(json.dumps({"id": "fake", "result": result}))
+        raise AssertionError((tool, args))
     state_file.write_text(json.dumps(state))
 if tool == "sleep":
     time.sleep(0.01)
 '''
 
-notes = {
-    "tabs": [{"tab_id": "w5:t1", "label": "agent"}, {"tab_id": "w6:t1", "label": "notes"}],
-    "panes": [{"pane_id": "w5:p2", "tab_id": "w5:t1"}, {"pane_id": "w6:p1", "tab_id": "w6:t1"}],
-}
-title = "Obsidian Notes (Herdr)"
+notes_session = {"session_id": "session:notes", "label": "notes", "foreground": "-zsh"}
+work_session = {"session_id": "session:work", "label": "work", "foreground": "-zsh"}
+notes_window = {"window-id": 42, "app-bundle-id": "com.superlogical.rex", "window-title": "notes - notes"}
 unrelated_windows = [
-    {"window-id": 11, "app-bundle-id": "com.mitchellh.ghostty", "window-title": " "},
-    {"window-id": 12, "app-bundle-id": "com.mitchellh.ghostty", "window-title": "another project"},
-    {"window-id": 13, "app-bundle-id": "unrelated.app", "window-title": title},
+    {"window-id": 11, "app-bundle-id": "com.superlogical.rex", "window-title": "nvim - notes-api"},
+    {"window-id": 12, "app-bundle-id": "com.superlogical.rex", "window-title": "zsh ~ - work"},
+    {"window-id": 13, "app-bundle-id": "unrelated.app", "window-title": "notes - notes"},
 ]
 daily = "cd ~/Notes/Obsidian/PKM && nvim -c 'Obsidian today'"
-focus_notes = [
-    ["aerospace", "move-node-to-workspace", "--window-id", "42", "8-notes"],
-    ["aerospace", "focus", "--window-id", "42"],
+start_nvim = [
+    ["rex", "send", "-s", "session:notes", "-b", "block:notes", daily],
+    ["rex", "send-key", "-s", "session:notes", "-b", "block:notes", "enter"],
 ]
-def window(attach):
-    return [["osascript", "-", f"/bin/zsh -lic 'exec {attach}'", title], *focus_notes]
+def focus_notes(window_id=43):
+    return [
+        ["aerospace", "move-node-to-workspace", "--window-id", str(window_id), "8-notes"],
+        ["aerospace", "focus", "--window-id", str(window_id)],
+    ]
+open_window = [
+    ["rex", "do", "client.window.new"],
+    ["aerospace", "focus", "--window-id", "43"],
+    ["rex", "do", "session.select", "session_id=session:notes"],
+    ["rex", "kill", "session:shy-savanna"],
+    *focus_notes(),
+]
 
 from contextlib import contextmanager
 @contextmanager
-def ghostty_launcher(command=notes_command, **state):
-    with tempfile.TemporaryDirectory(prefix="ghostty launcher ") as temporary:
+def rex_launcher(command=notes_command, **state):
+    with tempfile.TemporaryDirectory(prefix="rex launcher ") as temporary:
         temp = Path(temporary)
         (temp / "Notes/Obsidian/PKM").mkdir(parents=True)
         script = temp / ".local/share/vicinae/scripts/obsidian-daily.sh"
@@ -193,12 +197,12 @@ def ghostty_launcher(command=notes_command, **state):
         terminal_script.parent.mkdir(parents=True)
         shutil.copy(root / "home/dot_config/aerospace/executable_focus-terminal.sh", terminal_script)
         initial_windows = state.get("windows", unrelated_windows)
-        for tool in ["herdr", "osascript", "aerospace", "ssh", "nohup", "sleep", "lockf", "pkill", "kill"]:
+        for tool in ["rex", "aerospace", "open", "sleep", "lockf"]:
             (temp / tool).write_text(fake_tool)
             (temp / tool).chmod(0o700)
         state_file, log_file = temp / "state.json", temp / "calls.log"
         state_file.write_text(json.dumps({
-            "running": True, "busy": False, "windows": unrelated_windows, **notes, **state,
+            "app": True, "windows": unrelated_windows, "sessions": [work_session, notes_session], **state,
         }))
         def invoke(*, fail=None):
             log_file.write_text("")
@@ -213,10 +217,10 @@ def ghostty_launcher(command=notes_command, **state):
                 assert result.returncode != 0 and fail in result.stderr, result
             else:
                 assert result.returncode == 0, result.stderr
-            reads = (["tab", "list"], ["pane", "list"], ["pane", "process-info"])
+            reads = (["ls"], ["client", "ls"], ["session", "inspect"], ["block", "call"])
             calls = [json.loads(line) for line in log_file.read_text().splitlines()]
             calls = [call for call in calls if not (
-                (call[0] == "herdr" and call[1:3] in reads)
+                (call[0] == "rex" and any(call[1:1 + len(r)] == list(r) for r in reads))
                 or call[:2] == ["aerospace", "list-windows"] or call[0] == "sleep"
             )]
             current = json.loads(state_file.read_text())
@@ -224,66 +228,60 @@ def ghostty_launcher(command=notes_command, **state):
             return calls, current
         yield invoke, state_file, temp
 
-with ghostty_launcher(window_delay=2) as (invoke, state_file, temp):
+# Cold start waits for the new session's shell before starting Neovim once.
+with rex_launcher(sessions=[work_session], shell_delay=2, window_delay=2) as (invoke, state_file, temp):
     calls, state = invoke()
     assert calls == [
-        ["herdr", "pane", "run", "w6:p1", daily],
-        ["herdr", "tab", "focus", "w6:t1"],
-        *window("herdr --session ov"),
+        ["rex", "new", "notes", "-c", str(temp / "Notes/Obsidian/PKM"), "--window", "notes", "--json"],
+        *start_nvim, *open_window,
     ]
-    assert state["moved"] == state["focused"] == 42
+    assert [s["label"] for s in state["sessions"]] == ["work", "notes"], "only the throwaway session is killed"
+    assert state["moved"] == state["focused"] == 43
     calls, state = invoke()
-    assert calls == focus_notes, "repeat Alt+N only focuses the existing notes window"
-    # Closing notes must not lose the editor or leave a stale window-ID cache.
+    assert calls == focus_notes(), "repeat Alt+N only focuses the existing notes window"
+    # Closing the window keeps the session, so reopening must not retype into Neovim.
     state["windows"] = unrelated_windows
     state_file.write_text(json.dumps(state))
     calls, _ = invoke()
-    assert calls == [
-        ["herdr", "tab", "focus", "w6:t1"], *window("herdr --session ov"),
-    ], "reopening attaches locally without restarting Neovim"
+    assert calls == open_window, "reopening shows the running editor without restarting it"
 
-with ghostty_launcher(busy=True) as (invoke, _, _):
+with rex_launcher(windows=[notes_window, *unrelated_windows]) as (invoke, _, _):
     calls, _ = invoke()
-    assert calls == [
-        ["herdr", "tab", "focus", "w6:t1"], *window("herdr --session ov"),
-    ], "local routing never sends input to a running editor"
+    assert calls == focus_notes(42)
 
-with ghostty_launcher(process_info={}) as (invoke, _, _):
+with rex_launcher() as (invoke, _, _):
     calls, _ = invoke()
-    assert not any(call[:3] == ["herdr", "pane", "run"] for call in calls), "unknown process is not an idle shell"
+    assert calls == [*start_nvim, *open_window], "an idle notes shell restarts Neovim"
 
-with ghostty_launcher(running=False, tabs=[], panes=[]) as (invoke, _, temp):
+with rex_launcher(sessions=[work_session, notes_session | {"foreground": None}]) as (invoke, _, _):
     calls, _ = invoke()
-    assert calls == [
-        ["nohup", "herdr", "--session", "ov", "server"],
-        ["herdr", "workspace", "create", "--label", "notes", "--cwd", str(temp / "Notes/Obsidian/PKM")],
-        ["herdr", "tab", "rename", "w9:t1", "notes"],
-        ["herdr", "pane", "run", "w9:p1", daily],
-        ["herdr", "tab", "focus", "w9:t1"],
-        *window("herdr --session ov"),
-    ], "cold start prepares the local vault before attaching exactly one window"
+    assert calls == open_window, "unknown process is not an idle shell"
 
-with ghostty_launcher(running=False, start_failed=True) as (invoke, _, _):
-    calls, _ = invoke(fail="did not become ready")
-    assert len(calls) == 1 and calls[0][0] == "nohup", "failed startup opens no window"
+with rex_launcher(new_sessions=["shy-savanna", "other-client"]) as (invoke, _, _):
+    calls, _ = invoke()
+    assert not any(call[:2] == ["rex", "kill"] for call in calls), "ambiguous new sessions are never killed"
 
-with ghostty_launcher() as (invoke, _, temp):
+with rex_launcher(app=False) as (invoke, _, _):
+    calls, _ = invoke()
+    assert calls == [*start_nvim, ["open", "-a", "Rex"], *open_window]
+
+with rex_launcher() as (invoke, _, temp):
     (temp / "Notes/Obsidian/PKM").rmdir()
     calls, _ = invoke(fail="No such file or directory")
-    assert not calls, "a missing local vault must not start a server or open a window"
+    assert not calls, "a missing local vault must not create a session or open a window"
 
-with ghostty_launcher(aerospace_failed=True) as (invoke, _, _):
+with rex_launcher(aerospace_failed=True) as (invoke, _, _):
     calls, _ = invoke(fail="AeroSpace unavailable")
     assert not calls, "failed window discovery must not spawn duplicates"
 
-with ghostty_launcher(window_missing=True) as (invoke, _, _):
+with rex_launcher(window_missing=True) as (invoke, _, _):
     calls, _ = invoke(fail="AeroSpace could not find it")
-    assert sum(call[0] == "osascript" for call in calls) == 1
-    assert not any(call[:2] == ["aerospace", "focus"] for call in calls)
+    assert sum(call[:3] == ["rex", "do", "client.window.new"] for call in calls) == 1
+    assert not any(call[:2] in (["aerospace", "focus"], ["rex", "kill"]) for call in calls)
 
 # Holding the same lock simulates a second hotkey while the first is starting.
 import fcntl
-with ghostty_launcher() as (invoke, _, temp):
+with rex_launcher() as (invoke, _, temp):
     lock = temp / ".cache/vicinae/obsidian-notes.lock"
     lock.parent.mkdir(parents=True)
     with lock.open("w") as held:
@@ -291,39 +289,37 @@ with ghostty_launcher() as (invoke, _, temp):
         calls, _ = invoke()
         assert not calls, "overlapping invocations do nothing"
     calls, _ = invoke()
-    assert any(call[0] == "osascript" for call in calls), "released locks do not block future launches"
+    assert ["rex", "do", "client.window.new"] in calls, "released locks do not block future launches"
 
-# Alt+T reuses a regular terminal across workspaces, never the named notes window.
-notes_window = {"window-id": 42, "app-bundle-id": "com.mitchellh.ghostty", "window-title": title}
+# Alt+T reuses a regular Rex window across workspaces, never the notes window.
 other_app = {"window-id": 14, "app-bundle-id": "unrelated.app", "window-title": "project"}
-with ghostty_launcher(command=terminal_command, windows=[notes_window, other_app, *unrelated_windows]) as (invoke, _, _):
+with rex_launcher(command=terminal_command, windows=[notes_window, other_app, *unrelated_windows]) as (invoke, _, _):
     calls, state = invoke()
     assert calls == [["aerospace", "focus", "--window-id", "11"]]
     assert state["focused"] == 11 and "moved" not in state
     calls, _ = invoke()
     assert calls == [["aerospace", "focus", "--window-id", "11"]], "repeated Alt+T reuses the terminal"
 
-# With only notes, or with no Ghostty windows, create a normal window once.
+# With only notes, or with no Rex windows, create a normal window once.
 for existing in [[notes_window, other_app], [other_app], []]:
-    with ghostty_launcher(command=terminal_command, windows=existing) as (invoke, _, _):
-        calls, state = invoke()
-        assert calls == [["osascript", "-"]]
-        assert state["focused"] == 43 and "moved" not in state
-        assert len(state["windows"]) == len(existing) + 1
+    with rex_launcher(command=terminal_command, windows=existing) as (invoke, _, _):
         calls, _ = invoke()
+        assert calls == [["rex", "do", "client.window.new"]]
+        calls, state = invoke()
         assert calls == [["aerospace", "focus", "--window-id", "43"]], "reuse the newly opened terminal"
+        assert len(state["windows"]) == len(existing) + 1 and "moved" not in state
 
-with ghostty_launcher(command=terminal_command, aerospace_failed=True) as (invoke, _, _):
+with rex_launcher(command=terminal_command, windows=[notes_window], app=False) as (invoke, _, _):
+    calls, _ = invoke()
+    assert calls == [["rex", "do", "client.window.new"], ["open", "-a", "Rex"]]
+
+with rex_launcher(command=terminal_command, aerospace_failed=True) as (invoke, _, _):
     calls, _ = invoke(fail="AeroSpace unavailable")
     assert not calls, "failed discovery must not open another window"
 
-with ghostty_launcher(command=terminal_command, focus_failed=True) as (invoke, _, _):
+with rex_launcher(command=terminal_command, focus_failed=True) as (invoke, _, _):
     calls, _ = invoke(fail="Window unavailable")
     assert calls == [["aerospace", "focus", "--window-id", "11"]], "failed focus must not open another window"
-
-with ghostty_launcher(command=terminal_command, windows=[notes_window], osascript_failed=True) as (invoke, _, _):
-    calls, state = invoke(fail="Ghostty unavailable")
-    assert calls == [["osascript", "-"]] and state["windows"] == [notes_window]
 
 # Definitions and bindings share one source, so their IDs cannot drift apart.
 fields = {"id", "name", "url", "icon", "app"}
