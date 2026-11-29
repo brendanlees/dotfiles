@@ -2,7 +2,7 @@
 # theme — switch the global chezmoi theme and live-reload running apps.
 #
 # Usage:
-#   theme                     # fuzzy interactive picker (fzf)
+#   theme                     # fuzzy interactive picker (fzf), with a palette preview
 #   theme <theme-key>         # switch directly (e.g. tokyonight-night)
 #   theme --list              # print available themes
 #   theme --current           # print currently active theme
@@ -89,6 +89,72 @@ is_valid() {
   return 1
 }
 
+# ---- preview --------------------------------------------------------------
+
+# Hex palette value to the "R;G;B" form used by 24-bit SGR colour codes.
+rgb() {
+  local hex="${1#\#}"
+  printf -v "$2" '%d;%d;%d' "$((16#${hex:0:2}))" "$((16#${hex:2:2}))" "$((16#${hex:4:2}))"
+}
+
+# fzf calls this with the hovered key. The sample is painted in that theme's
+# own palette on its background, so it can be judged before switching.
+preview_theme() {
+  local key="${1:-}" row cols rows used=0 printed=0 canvas
+  local bg fg comment muted surface accent primary secondary success warn error info orange
+  if ! is_valid "$key"; then
+    echo "no preview for '$key'"
+    return 0
+  fi
+  row="$(KEY="$key" yq -r '.themes[strenv(KEY)].palette | [.bg, .fg, .comment, .muted, .surface, .accent, .primary, .secondary, .success, .warn, .error, .info, .orange] | @tsv' "$THEMES_YML")"
+  IFS=$'\t' read -r bg fg comment muted surface accent primary secondary success warn error info orange <<<"$row"
+  canvas="$bg"
+  cols="${FZF_PREVIEW_COLUMNS:-80}"
+  rows="${FZF_PREVIEW_LINES:-30}"
+
+  # Text in a palette colour on the current canvas colour.
+  seg() {
+    local fg_rgb bg_rgb
+    rgb "$1" fg_rgb
+    rgb "$canvas" bg_rgb
+    printf '\033[38;2;%sm\033[48;2;%sm%s' "$fg_rgb" "$bg_rgb" "$2"
+    used=$((used + ${#2}))
+  }
+  # Pads each row to the pane width so the canvas colour reaches the edge.
+  eol() {
+    local bg_rgb
+    rgb "$canvas" bg_rgb
+    if ((cols > used)); then printf '\033[48;2;%sm%*s' "$bg_rgb" $((cols - used)) ''; fi
+    printf '\033[0m\n'
+    used=0
+    printed=$((printed + 1))
+  }
+
+  seg "$accent" "$key"; eol
+  eol
+  # shellcheck disable=SC2088 # the tilde is prompt text, not a path
+  seg "$primary" "~/code/dotfiles"; seg "$comment" " on "; seg "$secondary" "main"; eol
+  seg "$success" "\$ "; seg "$fg" "cat sync.sh"; eol
+  seg "$comment" "# sync the checkout, retry once on failure"; eol
+  seg "$secondary" "function "; seg "$primary" "sync_repo"; seg "$muted" "() {"; eol
+  seg "$fg" "  "; seg "$secondary" "local "; seg "$fg" "retries"; seg "$muted" " = "; seg "$orange" "2"; eol
+  seg "$fg" "  "; seg "$secondary" "if "; seg "$fg" "! "; seg "$primary" "git "; seg "$fg" "pull --rebase"; seg "$muted" "; then"; eol
+  seg "$fg" "    "; seg "$primary" "echo "; seg "$success" '"retrying"'; eol
+  seg "$fg" "  "; seg "$secondary" "fi"; eol
+  seg "$muted" "}"; eol
+  eol
+  seg "$success" "\$ "; seg "$fg" "git diff"; eol
+  seg "$info" "@@ -4,3 +4,3 @@"; eol
+  seg "$fg" "   timeout = 30"; eol
+  seg "$error" "-  retries = 1"; eol
+  seg "$success" "+  retries = 2"; eol
+  eol
+  canvas="$surface"
+  seg "$success" " ok "; seg "$fg" " build passed  "; seg "$warn" " warn "; seg "$fg" " 2 stale  "; seg "$error" " error "; seg "$fg" " 1 failed  "; seg "$info" " info "; seg "$fg" " 4 open"; eol
+  canvas="$bg"
+  while ((printed < rows)); do eol; done
+}
+
 # ---- arg handling ---------------------------------------------------------
 
 case "${1:-}" in
@@ -104,6 +170,10 @@ case "${1:-}" in
     current_theme
     exit 0
     ;;
+  --preview)
+    preview_theme "${2:-}"
+    exit 0
+    ;;
 esac
 
 CURRENT="$(current_theme)"
@@ -111,7 +181,12 @@ TARGET="${1:-}"
 
 if [[ -z "$TARGET" ]]; then
   if command -v fzf >/dev/null 2>&1; then
-    TARGET="$(printf '%s\n' "${VALID_THEMES[@]}" | fzf --header "Select theme (current: $CURRENT)")"
+    fzf_args=(--header "Select theme (current: $CURRENT)")
+    # The swatch preview needs yq; without it the picker is unchanged.
+    if command -v yq >/dev/null 2>&1; then
+      fzf_args+=(--preview "\"$0\" --preview {}" --preview-window 'right,50%,border-left')
+    fi
+    TARGET="$(printf '%s\n' "${VALID_THEMES[@]}" | fzf "${fzf_args[@]}")"
   else
     echo "fzf not installed; pick one of:" >&2
     printf '  %s\n' "${VALID_THEMES[@]}" >&2
