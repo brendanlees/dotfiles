@@ -48,6 +48,8 @@ Library/Application Support/Thaw
 Library/Application Support/Syncthing
 Library/LaunchAgents/com.brendan.syncthing-health.plist
 Library/Logs/Syncthing
+Library/Application Support/CodexBarUsage
+Library/LaunchAgents/com.brendan.codexbar-usage.plist
 {{- end }}
 {{- if not .work }}
 .config/sesh/configs/work.toml

@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+
+{{ if and (eq .chezmoi.os "darwin") .personal -}}
+# Reload only when the agent configuration changes.
+# agent: {{ includeTemplate "Library/LaunchAgents/private_com.brendan.codexbar-usage.plist.tmpl" . | sha256sum }}
+label=com.brendan.codexbar-usage
+domain="gui/$(id -u)"
+plist="$HOME/Library/LaunchAgents/$label.plist"
+
+if launchctl print "$domain/$label" >/dev/null 2>&1; then
+  launchctl bootout "$domain/$label"
+fi
+
+mkdir -p "$HOME/Library/Logs/CodexBarUsage"
+launchctl bootstrap "$domain" "$plist"
+{{ end -}}
