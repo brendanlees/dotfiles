@@ -13,6 +13,8 @@ theme --current          # print active theme
 
 type to fuzzy-filter theme names, then press Enter to select. Escape or Ctrl-C cancels without changing files or applying configuration. the picker requires the already-provisioned [fzf](https://github.com/junegunn/fzf#usage); direct selection does not.
 
+the picker's right-hand pane previews the highlighted theme. It paints a short prompt, a few lines of code, a git diff and a status line in that theme's palette on its background, so you can judge it before switching. The preview reads `themes.<key>.palette` from `themes.yml` with [yq](https://github.com/mikefarah/yq), which `mise` provides on the Mac. Without `yq` the picker runs with no preview, and `theme <key>` never uses it.
+
 the script writes the choice to `home/.chezmoidata/local.yml`, applies configuration with `--exclude=scripts,externals`, then runs only the Pi and Claude Code theme hooks for the current OS. It does not install packages, update plugins or sync private repositories.
 
 tmux, ghostty, herdr, rex, borders, sketchybar, nvim and claude code are live-reloaded where available.

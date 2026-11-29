@@ -52,6 +52,72 @@ for direction, key in pairs(nav_keys) do
   rex.bind(key, "smart_focus", { direction = direction })
 end
 
+-- Project picker. Pins are copied from the sesh and herdr-plus project
+-- files for this machine's role; Rex does not read those files.
+local projects = {
+  { "dotfiles", "~/{{ .chezmoi_dir }}" },
+  { "nvim-config", "~/.config/nvim" },
+  { "tmux-config", "~/{{ .chezmoi_dir }}/dot_config/tmux" },
+  { "herdr-config", "~/.config/herdr/" },
+{{- if .personal }}
+  { "homelab", "~/{{ .code_dir }}/homelab/ansible/homelab" },
+  { "pi-config", "~/.pi" },
+  { "claude-config", "~/.claude" },
+  { "hermes-config", "~/{{ .code_dir }}/homelab/local-stdy01-docker" },
+  { "hermes-folder", "~/Agents/hermes/" },
+{{- end }}
+{{- if .work }}
+  { "steady-servers", "~/{{ .code_dir }}/work/ansible/steady-servers" },
+{{- end }}
+{{- if .homelab }}
+  { "home", "~" },
+{{- if stat "/opt/docker/compose" }}
+  { "docker", "/opt/docker" },
+{{- else }}
+  { "docker", "~/docker/compose" },
+{{- end }}
+  { "opt", "/opt" },
+{{- end }}
+}
+
+local function expand(path)
+  if path:sub(1, 1) == "~" then return os.getenv("HOME") .. path:sub(2) end
+  return path
+end
+
+-- Rex's built-in Go to Directory stays on shift+cmd+g.
+rex.action{
+  name = "project_picker",
+  title = "Open Project…",
+  run = function(ctx, args)
+    local items = {}
+    for _, project in ipairs(projects) do
+      items[#items + 1] = {
+        id = expand(project[2]),
+        title = project[1],
+        subtitle = project[2],
+        icon = "folder",
+      }
+    end
+    local dir, why = rex.ui.pick{
+      title = "Open project",
+      placeholder = "Filter projects",
+      items = items,
+    }
+    if dir == nil then
+      if why ~= "cancelled" then rex.log("warn", "project_picker: " .. why) end
+      return
+    end
+    rex.session.new_window{
+      layout = rex.layout.block{
+        flavor = "com.superlogical.terminal.shell",
+        options = { cwd = dir },
+      },
+    }
+  end,
+}
+rex.bind("ctrl+b>shift+k", "project_picker")
+
 -- Herdr
 rex.bind("ctrl+b>r", "client.config.reload")
 rex.bind("ctrl+b>c", "client.tab.new")
@@ -68,9 +134,8 @@ rex.bind("ctrl+b>b", "client.sidebar.toggle")
 rex.bind("ctrl+b>shift+n", "session.new")
 -- Rex's copy mode already uses vi keys (v selects, y yanks).
 rex.bind("ctrl+b>[", "pane.copy_mode.enter")
--- Stand-ins for tmux's agent-next.sh and the sesh/herdr-plus project pickers.
+-- Stand-in for tmux's agent-next.sh.
 rex.bind("ctrl+b>shift+a", "pane.view_activity")
-rex.bind("ctrl+b>shift+k", "pane.go_to_directory")
 rex.bind("ctrl+b>1", "client.tab.goto", { index = 1 })
 rex.bind("ctrl+b>2", "client.tab.goto", { index = 2 })
 rex.bind("ctrl+b>3", "client.tab.goto", { index = 3 })
