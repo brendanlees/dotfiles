@@ -9,6 +9,7 @@ set -euo pipefail
 
 # Vicinae may start without the login PATH; inherited tools still win.
 PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"
+PATH="$PATH:$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
 
 # Repeated hotkeys during startup must not create competing windows. macOS
 # lockf locks the inherited descriptor; a crashed launcher releases it too.
@@ -19,20 +20,27 @@ lockf -s -t 0 9 || {
   [[ $status == 75 ]] && exit 0
   exit "$status"
 }
+# rex may autostart its server, which must not inherit the launch lock.
+rex() { command rex "$@" 9>&-; }
 
-window_title="Obsidian Notes (Herdr)"
-notes_window() {
+# Rex titles windows "<tab> - <session>". Never identify notes by app alone.
+session=notes
+rex_windows() {
   aerospace list-windows --all --format '%{window-id} %{app-bundle-id} %{window-title}' --json |
-    jq -r --arg title "$window_title" 'first(.[] | select(
-      ."app-bundle-id" == "com.mitchellh.ghostty" and ."window-title" == $title
-    ) | ."window-id") // empty'
+    jq -c '[.[] | select(."app-bundle-id" == "com.superlogical.rex")]'
+}
+notes_window() {
+  rex_windows | jq -r 'first(.[] | select(."window-title" | test("(^| - )notes$")) | ."window-id") // empty'
 }
 focus_window() {
   aerospace move-node-to-workspace --window-id "$1" 8-notes
   aerospace focus --window-id "$1"
 }
+session_ids() {
+  rex ls --json | jq -c '[.sessions[].session_id]'
+}
 
-# Do not change Herdr's view or type into the editor when returning to notes.
+# Do not change the notes view or type into the editor when returning to it.
 window=$(notes_window)
 if [[ -n $window ]]; then
   focus_window "$window"
@@ -41,63 +49,63 @@ fi
 
 vault="$HOME/Notes/Obsidian/PKM"
 cd "$vault"
-api=(herdr --session ov)
-attach="herdr --session ov"
 
-# Prepare a stopped server before attaching: an attached Herdr client keeps
-# its own view, so focusing a tab after attachment would not select notes.
-if ! "${api[@]}" tab list >/dev/null 2>&1; then
-  nohup herdr --session ov server </dev/null >/dev/null 2>&1 9>&- &
-  ready=false
-  for _ in {1..30}; do
-    if "${api[@]}" tab list >/dev/null 2>&1; then
-      ready=true
-      break
-    fi
-    sleep 1
-  done
-  if ! "$ready"; then
-    echo "The ov Herdr session did not become ready; no notes window was opened." >&2
-    exit 1
-  fi
+# The Rex server keeps the session, and Neovim, after its window closes.
+created=false
+session_id=$(rex ls --json | jq -r --arg label "$session" 'first(.sessions[] | select(.label == $label) | .session_id) // empty')
+if [[ -z $session_id ]]; then
+  session_id=$(rex new "$session" -c "$vault" --window notes --json | jq -er .session_id)
+  created=true
 fi
+block=$(rex session inspect "$session_id" --json |
+  jq -er '.active_window_id as $active | first(.windows[] | select(.window_id == $active)) | .focused_block_id')
 
-tab=$("${api[@]}" tab list | jq -r 'first(.result.tabs[] | select(.label == "notes") | .tab_id) // empty')
-if [[ -z $tab ]]; then
-  tab=$("${api[@]}" workspace create --label notes --cwd "$vault" | jq -r .result.tab.tab_id)
-  "${api[@]}" tab rename "$tab" notes >/dev/null
-fi
-pane=$("${api[@]}" pane list | jq -r --arg tab "$tab" 'first(.result.panes[] | select(.tab_id == $tab) | .pane_id)')
-# Start nvim only from an idle shell, never by typing into a running program.
-if "${api[@]}" pane process-info --pane "$pane" |
-  jq -e '.result.process_info | .shell_pid > 0 and .foreground_process_group_id == .shell_pid' >/dev/null; then
-  "${api[@]}" pane run "$pane" "cd ~/Notes/Obsidian/PKM && nvim -c 'Obsidian today'" >/dev/null
-fi
-"${api[@]}" tab focus "$tab" >/dev/null
-
-# Override both titles so Neovim/Herdr output and Ghostty's blank default
-# cannot hide this window from AeroSpace. Never identify it by app alone.
-osascript - "/bin/zsh -lic 'exec $attach'" "$window_title" >/dev/null <<'APPLESCRIPT'
-on run argv
-  tell application "Ghostty"
-    set cfg to new surface configuration
-    set command of cfg to item 1 of argv
-    set notesWindow to new window with configuration cfg
-    set notesTab to selected tab of notesWindow
-    set name override of notesTab to item 2 of argv
-    set name override of focused terminal of notesTab to item 2 of argv
-  end tell
-end run
-APPLESCRIPT
-
-# AeroSpace learns about new windows asynchronously.
-for _ in {1..30}; do
-  window=$(notes_window)
-  if [[ -n $window ]]; then
-    focus_window "$window"
-    exit 0
+# Start Neovim only from an idle shell, never by typing into a running program.
+# Rex starts login shells, so a leading dash means the shell is in front. A new
+# session's shell may still be starting.
+shell_idle() {
+  rex block call -s "$session_id" -b "$block" process |
+    jq -e '(.foreground.argv0 // "") | startswith("-")' >/dev/null
+}
+tries=1
+"$created" && tries=30
+for ((i = 0; i < tries; i++)); do
+  if shell_idle; then
+    rex send -s "$session_id" -b "$block" "cd ~/Notes/Obsidian/PKM && nvim -c 'Obsidian today'"
+    rex send-key -s "$session_id" -b "$block" enter
+    break
   fi
   sleep 0.1
 done
-echo "The notes window opened, but AeroSpace could not find it." >&2
-exit 1
+
+# Client actions need the app; launching it can take a few seconds.
+if ! rex client ls --json | jq -e 'any(.clients[]; .info.kind? == "app")' >/dev/null; then
+  open -a Rex
+  for _ in {1..50}; do
+    rex client ls --json | jq -e 'any(.clients[]; .info.kind? == "app")' >/dev/null && break
+    sleep 0.2
+  done
+fi
+
+# A new Rex window opens on a throwaway session. Session selection applies to
+# the focused window, so focus the new one before showing notes in it.
+known_windows=$(rex_windows | jq -c 'map(."window-id")')
+known_sessions=$(session_ids)
+rex "do" client.window.new >/dev/null
+window=
+for _ in {1..30}; do
+  window=$(rex_windows | jq -r --argjson known "$known_windows" \
+    'first(.[] | select(."window-id" as $id | $known | index($id) | not) | ."window-id") // empty')
+  [[ -n $window ]] && break
+  sleep 0.1
+done
+if [[ -z $window ]]; then
+  echo "A Rex window opened, but AeroSpace could not find it." >&2
+  exit 1
+fi
+aerospace focus --window-id "$window"
+rex "do" session.select session_id="$session_id" >/dev/null
+throwaway=$(session_ids | jq -r --argjson known "$known_sessions" --arg notes "$session_id" \
+  '[.[] | select(. != $notes and (. as $id | $known | index($id) | not))] | if length == 1 then .[0] else empty end')
+[[ -n $throwaway ]] && rex kill "$throwaway" >/dev/null
+focus_window "$window"
