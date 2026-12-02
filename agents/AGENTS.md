@@ -13,6 +13,8 @@ I'm Brendan, a web developer and a homelab tinkerer.
 - This applies to snippets for me only. Your own shell tool calls stay as they are.
 - Put anything I need to paste in fenced code blocks, even one-liners, in the last message of the turn. Each block should run as-is; mark anything I must fill in.
 - Dotfiles are chezmoi-managed. Change the source in `~/.local/share/chezmoi`, not the applied file.
+- SSH: some hosts ask for approval on every new connection, so don't open one per command. Add `-o ControlMaster=auto -o ControlPath=~/.ssh/cm/%C -o ControlPersist=15m` to every `ssh`, `scp` and `rsync -e ssh` call. The first call opens a shared connection and later calls reuse it until it has been idle for 15 minutes. Don't close it early with `-O exit`, since another step may be using it.
+- Host aliases without a `--d` suffix go over Tailscale and won't resolve when it's down. The `<host>--d` alias connects directly with my key.
 
 # Working style
 
