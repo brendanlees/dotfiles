@@ -105,6 +105,7 @@ Library/LaunchAgents/com.brendan.codexbar-usage.plist
 !.local/bin/cz-profile-card
 !.local/bin/obsidian
 !.local/bin/pi-hindsight
+!.local/bin/smb
 {{- end }}
 {{- end }}
 .local/share/fonts
@@ -112,6 +113,7 @@ Library/LaunchAgents/com.brendan.codexbar-usage.plist
 {{- if ne .chezmoi.os "darwin" }}
 .local/bin/obsidian
 .local/bin/pi-hindsight
+.local/bin/smb
 {{- end }}
 
 {{- if ne .chezmoi.os "windows" }}
