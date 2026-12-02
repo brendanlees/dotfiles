@@ -369,6 +369,8 @@ _clip_copy() {
 {{- end }}
 }
 
+[[ -n $REX_BLOCK ]] && export PI_CLIPBOARD_OSC52=1
+
 # copy current command to clipboard
 copy-command() {
   print -rn -- "$BUFFER" | _clip_copy
