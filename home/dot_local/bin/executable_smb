@@ -1,0 +1,194 @@
+#!/bin/bash
+set -o pipefail
+
+config=${SMB_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/smb/shares.json}
+
+fail() { printf 'smb: %s\n' "$*" >&2; exit 1; }
+usage() {
+  printf '%s\n' 'usage: smb [ls | names | sync | mount NAME | umount [-f] NAME | open [--finder|--yazi] NAME]'
+  printf '%s\n' 'Run smb with no arguments to pick a share.'
+}
+
+validate() {
+  # Slurp to reject empty input and multiple JSON documents. Never echo invalid notes.
+  jq -es '
+    def share_label: type == "string" and test("\\S") and (test("\\p{Cc}") | not);
+    def smb_url:
+      type == "string" and
+      test("\\Asmb://(?:[a-zA-Z0-9._~;-]+@)?[a-zA-Z0-9][a-zA-Z0-9.-]*/(?:[a-zA-Z0-9._~!$&\u0027()+,;=@-]|%[a-fA-F0-9]{2})+\\z") and
+      (test("%(?:[01][0-9a-f]|7f|2f|5c)|/(?:\\.|%2e){1,2}\\z"; "i") | not);
+    def config:
+      type == "object" and keys == ["open_with", "shares"] and
+      (.open_with | IN("finder", "yazi", "none")) and
+      (.shares | type == "array" and all(.[];
+        type == "object" and keys == ["group", "name", "url"] and
+        (.name | share_label) and (.group | share_label) and (.url | smb_url))) and
+      ([.shares[].name] | length == (unique | length));
+    if length == 1 and (.[0] | config) then .[0] else empty end
+  ' 2>/dev/null
+}
+
+sync_config() (
+  local item=${SMB_BW_ITEM:-smb-shares} notes validated temp dir
+  if command -v rbw >/dev/null; then
+    rbw unlocked >/dev/null 2>&1 || fail 'rbw is locked or unavailable; run rbw unlock first'
+    notes=$(rbw get --raw -- "$item" 2>/dev/null | jq -er '.notes | strings' 2>/dev/null) ||
+      fail 'could not read Notes from rbw'
+  elif command -v bw >/dev/null; then
+    notes=$(bw get notes --raw -- "$item" 2>/dev/null) ||
+      fail 'could not read Notes from bw; check BW_SESSION and the item name'
+  else
+    fail 'install rbw or bw to sync'
+  fi
+  validated=$(validate <<<"$notes") || fail 'invalid share config in Notes (see docs/smb.md; no passwords in URLs)'
+  [[ ! -d $config ]] || fail 'config path is a directory'
+  umask 077
+  dir=$(dirname -- "$config") || exit 1
+  mkdir -p -- "$dir" || exit 1
+  temp=$(mktemp "$dir/.smb-shares.XXXXXXXX") || exit 1
+  trap 'rm -f -- "$temp"' EXIT
+  trap 'exit 1' HUP INT TERM
+  printf '%s\n' "$validated" >"$temp" && mv -f -- "$temp" "$config" || exit 1
+  printf 'Updated %s\n' "$config"
+)
+
+source_key() {
+  local rest=${1#*//} host share decoded='' char
+  host=${rest%%/*}
+  host=${host##*@}
+  share=${rest#*/}
+  [[ $share != "$rest" && -n $host && -n $share && $share != */* ]] || return 1
+  # Only decode the share segment, once, after parsing the authority.
+  while [[ $share =~ ^([^%]*)%([[:xdigit:]]{2})(.*)$ ]]; do
+    [[ ${BASH_REMATCH[2]} != 00 ]] || return 1
+    printf -v char '%b' "\\x${BASH_REMATCH[2]}"
+    decoded+="${BASH_REMATCH[1]}$char"
+    share=${BASH_REMATCH[3]}
+  done
+  printf '%s' "$host/$decoded$share" | LC_ALL=C tr '[:upper:]' '[:lower:]'
+}
+
+refresh_mounts() { mounts=$(mount) || fail 'could not read the mount table'; }
+
+find_mount() {
+  local want line src key
+  want=$(source_key "$1") || fail 'invalid SMB source'
+  mountpoint=''
+  while IFS= read -r line; do
+    case $line in
+      '//'*' on /'*' (smbfs,'*')' | '//'*' on /'*' (smbfs)') ;;
+      *) continue ;;
+    esac
+    src=${line%% on /*}
+    key=$(source_key "$src") || continue
+    [[ $key == "$want" ]] || continue
+    [[ -z $mountpoint ]] || fail 'more than one mount matches this share; unmount the intended volume in Finder'
+    # Use the same separator as the source split, even if the share contains " on ".
+    mountpoint=${line#"$src on "}
+    mountpoint=${mountpoint% (smbfs*}
+  done <<<"$mounts"
+}
+
+ensure_mounted() {
+  [[ -z $mountpoint ]] || return 0
+  local host=${url#smb://}
+  host=${host%%/*}
+  host=${host##*@}
+  nc -z -G 2 "$host" 445 >/dev/null 2>&1 || fail 'server did not accept a connection on TCP port 445'
+  # Pass the URL as data, not AppleScript source. Authentication is left to macOS.
+  osascript -e 'on run argv' -e 'mount volume (item 1 of argv)' -e 'end run' "$url" >/dev/null ||
+    fail 'mount failed'
+  refresh_mounts
+  find_mount "$url"
+  [[ -n $mountpoint ]] || fail 'macOS did not report a matching SMB mount'
+}
+
+do_unmount() {
+  [[ -n $mountpoint ]] || return 0
+  if [[ $option == -f ]]; then
+    diskutil unmount force "$mountpoint"
+  else
+    diskutil unmount "$mountpoint"
+  fi
+}
+
+do_open() {
+  ensure_mounted
+  case $option in
+    --finder) open "$mountpoint" ;;
+    --yazi) yazi "$mountpoint" ;;
+    --none) ;;
+  esac
+}
+
+list_shares() {
+  local name group share_url
+  refresh_mounts
+  while IFS=$'\t' read -r name group share_url; do
+    find_mount "$share_url"
+    if [[ -n $mountpoint ]]; then
+      printf '%s\t%s\tmounted\t%s\n' "$name" "$group" "$mountpoint"
+    else
+      printf '%s\t%s\tunmounted\n' "$name" "$group"
+    fi
+  done < <(jq -r '.shares[] | [.name, .group, .url] | join("\t")' <<<"$json")
+}
+
+main() {
+  local action=${1:-pick} name option='' selection key row url mountpoint mounts json
+  (($# == 0)) || shift
+  case $action in
+    help|-h|--help) usage; return ;;
+    umount) if [[ ${1:-} == -f ]]; then option=$1; shift; fi ;;
+    open) case ${1:-} in --finder|--yazi) option=$1; shift ;; esac ;;
+    pick|ls|names|sync|mount) ;;
+    *) usage >&2; return 2 ;;
+  esac
+  case $action in
+    mount|umount|open) (($# == 1)) || { usage >&2; return 2; } ;;
+    *) (($# == 0)) || { usage >&2; return 2; } ;;
+  esac
+  command -v jq >/dev/null || fail 'jq is required'
+  if [[ $action == sync ]]; then sync_config; return; fi
+  [[ -f $config ]] || fail 'no shares config; run smb sync'
+  json=$(validate <"$config") || fail 'invalid shares config (see docs/smb.md; no passwords in URLs)'
+  case $action in
+    names) jq -r '.shares[].name' <<<"$json"; return ;;
+    ls) list_shares; return ;;
+    pick)
+      command -v fzf >/dev/null || fail 'fzf is required for the picker'
+      row=$(list_shares) || return 1
+      [[ -n $row ]] || fail 'no shares configured'
+      selection=$(FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf --no-multi \
+        --prompt='smb> ' --header='Enter: toggle | Ctrl-O: Finder | Ctrl-Y: yazi | Ctrl-U: unmount' \
+        --expect=ctrl-o,ctrl-y,ctrl-u <<<"$row") || return "$?"
+      key=${selection%%$'\n'*}
+      row=${selection#*$'\n'}
+      name=${row%%$'\t'*}
+      case $key in
+        '') action=toggle ;;
+        ctrl-o) action=open; option=--finder ;;
+        ctrl-y) action=open; option=--yazi ;;
+        ctrl-u) action=umount ;;
+        *) fail 'unexpected picker result' ;;
+      esac ;;
+    *) name=$1 ;;
+  esac
+  url=$(jq -er --arg name "$name" '.shares[] | select(.name == $name).url' <<<"$json") ||
+    fail 'unknown share; see smb names'
+  refresh_mounts
+  find_mount "$url"
+  if [[ $action == toggle ]]; then
+    if [[ -n $mountpoint ]]; then action=umount; else action=open; fi
+  fi
+  case $action in
+    mount) ensure_mounted; printf '%s\n' "$mountpoint" ;;
+    umount) do_unmount ;;
+    open)
+      [[ -n $option ]] || option=--$(jq -r '.open_with' <<<"$json")
+      if [[ $option == --yazi ]]; then command -v yazi >/dev/null || fail 'yazi is not installed'; fi
+      do_open ;;
+  esac
+}
+
+main "$@"
