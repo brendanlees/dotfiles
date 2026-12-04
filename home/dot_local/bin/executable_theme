@@ -168,7 +168,7 @@ publish_error() {
 }
 
 preflight_repo() {
-  local repo=$1 prefix dirty file
+  local repo=$1 prefix dirty file remote_head
   local excludes=()
   shift
   prefix=$(git -C "$repo" rev-parse --show-prefix 2>/dev/null) && [[ -z "$prefix" ]] \
@@ -181,8 +181,9 @@ preflight_repo() {
   [[ -z "$dirty" ]] || publish_error "$repo: unrelated changes; commit or remove them first:"$'\n'"$dirty"
   git -C "$repo" fetch --no-tags --no-recurse-submodules origin refs/heads/main:refs/remotes/origin/main \
     || publish_error "$repo: could not fetch origin/main"
-  git -C "$repo" merge-base --is-ancestor refs/remotes/origin/main HEAD \
-    || publish_error "$repo: local main is behind or diverged from origin/main"
+  remote_head=$(git -C "$repo" rev-parse --verify refs/remotes/origin/main) &&
+    [[ $(git -C "$repo" rev-parse --verify HEAD) == "$remote_head" ]] \
+    || publish_error "$repo: local main must match origin/main exactly (no ahead, behind, or diverged commits)"
 }
 
 show_publish_diff() {

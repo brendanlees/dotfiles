@@ -292,6 +292,32 @@ jq -e '.active == "second"' <<<"$(fixture_git -C "$portfolio_remote" show main:s
 
 profile_base=$(fixture_git -C "$profile_remote" rev-parse main)
 portfolio_base=$(fixture_git -C "$portfolio_remote" rev-parse main)
+
+# A clean checkout with an unrelated unpushed commit must also refuse before switching.
+ahead="$tmpdir/ahead checkout"
+fixture_git clone -q "$portfolio_remote" "$ahead"
+printf 'keep this commit local\n' >"$ahead/draft.txt"
+fixture_git -C "$ahead" add draft.txt
+fixture_git -C "$ahead" -c user.name='Theme fixture' -c user.email=theme@example.test commit -qm 'Unrelated local work'
+ahead_head=$(fixture_git -C "$ahead" rev-parse HEAD)
+[[ $(fixture_git -C "$ahead" rev-parse HEAD^) == "$portfolio_base" ]]
+cp "$fixture/.chezmoidata/local.yml" "$tmpdir/ahead-local-before.yml"
+cp "$home/apply-calls" "$tmpdir/ahead-apply-before"
+cp "$home/publish-renders" "$tmpdir/ahead-renders-before"
+if portfolio="$ahead" run_theme_tty y first --publish >"$tmpdir/ahead-refused.log" 2>&1; then
+  echo 'publish accepted a checkout ahead of origin/main' >&2
+  exit 1
+fi
+grep -Fq "$ahead: local main must match origin/main exactly" "$tmpdir/ahead-refused.log"
+cmp "$tmpdir/ahead-local-before.yml" "$fixture/.chezmoidata/local.yml"
+cmp "$tmpdir/ahead-apply-before" "$home/apply-calls"
+cmp "$tmpdir/ahead-renders-before" "$home/publish-renders"
+[[ $(fixture_git -C "$ahead" rev-parse HEAD) == "$ahead_head" ]]
+[[ -z $(fixture_git -C "$ahead" status --porcelain) ]]
+[[ $(fixture_git -C "$profile" rev-parse HEAD) == "$profile_base" ]]
+[[ $(fixture_git -C "$profile_remote" rev-parse main) == "$profile_base" ]]
+[[ $(fixture_git -C "$portfolio_remote" rev-parse main) == "$portfolio_base" ]]
+
 run_theme_tty n first --publish >"$tmpdir/declined.log" 2>&1 || { cat "$tmpdir/declined.log" >&2; exit 1; }
 grep -Fq 'rendered files left uncommitted' "$tmpdir/declined.log"
 for checkout in "$profile" "$portfolio"; do
@@ -302,7 +328,7 @@ done
 [[ $(fixture_git -C "$portfolio" rev-parse HEAD) == "$portfolio_base" ]]
 [[ $(fixture_git -C "$profile_remote" rev-parse main) == "$profile_base" ]]
 [[ $(fixture_git -C "$portfolio_remote" rev-parse main) == "$portfolio_base" ]]
-echo 'publish refuses non-TTY and dirty checkouts, commits only generated files, and leaves declined renders unstaged'
+echo 'publish refuses non-TTY, dirty checkouts and unpushed commits, commits only generated files, and leaves declined renders unstaged'
 
 if [[ ${THEME_TEST_SHOW_PUBLISH:-} == 1 ]]; then
   printf '\n$ theme --help\n'

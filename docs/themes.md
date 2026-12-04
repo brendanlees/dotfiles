@@ -96,9 +96,9 @@ Run on its own, `cz-profile-card` only writes files. It refuses a missing direct
 
 Plain `theme` and `theme <name>` never touch the publishing repos. Use `theme --publish` to publish the active theme, or `theme <name> --publish` to switch and publish in one run (`--publish` can also come first). To use the picker, run `theme` first, then `theme --publish`.
 
-Publishing updates the GitHub profile card in `~/code/brendanlees` and the not-github portfolio in `~/code/homelab/forgejo-bridge`. Set `THEME_PROFILE_REPO` or `THEME_PORTFOLIO_REPO` to use a different checkout. Both must be on `main`, not behind or diverged from `origin/main`, and clean except for `whoami.svg` in the profile repo and the generated theme CSS, JSON and favicon in the portfolio repo. A terminal, `cz-profile-card` and `bun` are required.
+Publishing updates the GitHub profile card in `~/code/brendanlees` and the not-github portfolio in `~/code/homelab/forgejo-bridge`. Set `THEME_PROFILE_REPO` or `THEME_PORTFOLIO_REPO` to use a different checkout. Both must be on `main` at exactly the same commit as `origin/main` after fetching, and clean except for `whoami.svg` in the profile repo and the generated theme CSS, JSON and favicon in the portfolio repo. A terminal, `cz-profile-card` and `bun` are required.
 
-After rendering, `theme` shows both diff stats and asks once before committing. Declining leaves the rendered files uncommitted. Confirming commits only the generated files (including the profile README's alt text), as `theme: <name>`, and pushes each changed repo to `origin/main`. The push includes any commits already ahead of `origin/main`. Pushing the portfolio updates the site. If a step fails, publishing stops; an earlier commit or push is not undone.
+After rendering, `theme` shows both diff stats and asks once before committing. Declining leaves the rendered files uncommitted. Confirming commits only the generated files (including the profile README's alt text), as `theme: <name>`, and pushes each changed repo to `origin/main`. Publishing refuses checkouts with unpushed commits. Pushing the portfolio updates the site. If a step fails, publishing stops; an earlier commit or push is not undone.
 
 ## file overview
 
