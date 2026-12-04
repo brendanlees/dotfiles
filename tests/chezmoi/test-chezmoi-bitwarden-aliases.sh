@@ -10,8 +10,9 @@ fake_bin="$tmpdir/bin"
 fixture_source="$tmpdir/source"
 bw_log="$tmpdir/bw.log"
 chezmoi_log="$tmpdir/chezmoi.log"
+refresh_log="$tmpdir/refresh.log"
 mkdir -p "$fake_bin"
-for tool in zsh bash git wc; do ln -s "$(command -v "$tool")" "$fake_bin/$tool"; done
+for tool in zsh bash git jq wc; do ln -s "$(command -v "$tool")" "$fake_bin/$tool"; done
 git init --quiet "$fixture_source"
 
 cat >"$fake_bin/bw" <<'BW'
@@ -19,11 +20,22 @@ cat >"$fake_bin/bw" <<'BW'
 set -euo pipefail
 
 printf '%s\n' "$*" >> "${BW_LOG:?}"
-if [[ "$*" != 'unlock --raw' ]]; then
-  echo "unexpected bw invocation: $*" >&2
-  exit 64
-fi
-printf 'fixture-session\n'
+case "$*" in
+  'status --raw')
+    printf '{"status":"%s"}\n' "${FAKE_BW_STATUS:-unlocked}"
+    ;;
+  'unlock --raw')
+    case "${FAKE_BW_UNLOCK:-ok}" in
+      fail) exit 1 ;;
+      empty) ;;
+      *) printf 'fixture-session\n' ;;
+    esac
+    ;;
+  *)
+    echo "unexpected bw invocation: $*" >&2
+    exit 64
+    ;;
+esac
 BW
 chmod +x "$fake_bin/bw"
 
@@ -87,4 +99,45 @@ env -u BW_SESSION PATH="$fake_bin" zsh -fc '
 [[ ! -s "$bw_log" ]]
 [[ $(<"$chezmoi_log") == 'init --apply fixture|<unset>' ]]
 
-echo 'Bitwarden init helpers select the client and stop before purge on unlock failure'
+# cz-ssh-refresh unlocks a locked official CLI and hands the session to the child only.
+cat >"$fake_bin/cz-ssh-refresh" <<'REFRESH'
+#!/usr/bin/env bash
+printf '%s|%s\n' "$*" "${BW_SESSION-<unset>}" >> "${REFRESH_LOG:?}"
+REFRESH
+chmod +x "$fake_bin/cz-ssh-refresh"
+export REFRESH_LOG="$refresh_log"
+
+: > "$bw_log"
+: > "$refresh_log"
+# shellcheck disable=SC2016 # The child zsh expands its positional argument.
+env -u BW_SESSION PATH="$fake_bin" FAKE_BW_STATUS=locked zsh -fc '
+  alias bw=false  # The wrapper must not depend on the interactive alias.
+  source "$1"
+  cz-ssh-refresh --fail
+  [[ -z "${BW_SESSION-}" ]] || exit 1
+' zsh "$aliases_file"
+[[ $(<"$bw_log") == $'status --raw\nunlock --raw' ]]
+grep -Fxq -- '--fail|fixture-session' "$refresh_log"
+
+: > "$bw_log"
+: > "$refresh_log"
+# shellcheck disable=SC2016 # The child zsh expands its positional argument.
+env -u BW_SESSION PATH="$fake_bin" FAKE_BW_STATUS=unlocked zsh -fc '
+  source "$1"
+  cz-ssh-refresh --fail
+' zsh "$aliases_file"
+[[ $(<"$bw_log") == 'status --raw' ]]
+grep -Fxq -- '--fail|<unset>' "$refresh_log"
+
+for unlock_mode in fail empty; do
+  : > "$refresh_log"
+  # shellcheck disable=SC2016 # The child zsh expands its positional argument.
+  env -u BW_SESSION PATH="$fake_bin" FAKE_BW_STATUS=locked FAKE_BW_UNLOCK="$unlock_mode" zsh -fc '
+    source "$1"
+    cz-ssh-refresh && exit 1
+    exit 0
+  ' zsh "$aliases_file"
+  [[ ! -s "$refresh_log" ]]
+done
+
+echo 'Bitwarden helpers select the client, stop before purge on unlock failure, and unlock locked CLIs for cz-ssh-refresh'
