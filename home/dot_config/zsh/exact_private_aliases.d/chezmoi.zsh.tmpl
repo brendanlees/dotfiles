@@ -30,6 +30,19 @@ _cz_with_vault() {
 cz-bw-init() { _cz_with_vault chezmoi init "$@"; }
 cz-bw-r() { _cz_with_vault czr; }
 
+# Shadows the script. With `alias bw=rbw`, `bw unlock` never reaches the
+# official CLI, so unlock it here and pass the session to the child only.
+cz-ssh-refresh() {
+    local session
+    if [[ -z "${BW_SESSION:-}" ]] && (( $+commands[bw] )) &&
+        [[ $(command bw status --raw 2>/dev/null | jq -r '.status // empty') == locked ]]; then
+        session=$(command bw unlock --raw) && [[ -n "$session" ]] || return
+        BW_SESSION="$session" command cz-ssh-refresh "$@"
+    else
+        command cz-ssh-refresh "$@"
+    fi
+}
+
 # purge system & reinit
 # refuses if there is unpushed work or extra worktrees in the chezmoi source dir
 czr() {
