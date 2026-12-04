@@ -81,10 +81,6 @@ cd ~/code/brendanlees && git switch -c tweak/card
 $EDITOR card.json
 cz-profile-card                  # rewrites whoami.svg and the README alt text
 
-# publish a new theme on the card
-theme <name>
-cz-profile-card
-
 # preview without touching the repo (README is only synced next to the output)
 cz-profile-card /tmp/whoami.svg
 
@@ -94,7 +90,15 @@ chezmoi execute-template --override-data '{"theme":"moonfly"}' \
   | python3 -
 ```
 
-It only writes files. It refuses a missing directory or `card.json`, and `theme` never runs it, so switching themes never publishes anything. Review the diff, then commit and push in the profile repo yourself.
+Run on its own, `cz-profile-card` only writes files. It refuses a missing directory or `card.json`. For card text changes, review the diff, then commit and push in the profile repo yourself.
+
+## publishing a theme
+
+Plain `theme` and `theme <name>` never touch the publishing repos. Use `theme --publish` to publish the active theme, or `theme <name> --publish` to switch and publish in one run (`--publish` can also come first). To use the picker, run `theme` first, then `theme --publish`.
+
+Publishing updates the GitHub profile card in `~/code/brendanlees` and the not-github portfolio in `~/code/homelab/forgejo-bridge`. Set `THEME_PROFILE_REPO` or `THEME_PORTFOLIO_REPO` to use a different checkout. Both must be on `main` at exactly the same commit as `origin/main` after fetching, and clean except for `whoami.svg` in the profile repo and the generated theme CSS, JSON and favicon in the portfolio repo. A terminal, `cz-profile-card` and `bun` are required.
+
+After rendering, `theme` shows both diff stats and asks once before committing. Declining leaves the rendered files uncommitted. Confirming commits only the generated files (including the profile README's alt text), as `theme: <name>`, and pushes each changed repo to `origin/main`. Publishing refuses checkouts with unpushed commits. Pushing the portfolio updates the site. If a step fails, publishing stops; an earlier commit or push is not undone.
 
 ## file overview
 

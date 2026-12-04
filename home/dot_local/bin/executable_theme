@@ -2,11 +2,16 @@
 # theme — switch the global chezmoi theme and live-reload running apps.
 #
 # Usage:
-#   theme                     # fuzzy interactive picker (fzf), with a palette preview
-#   theme <theme-key>         # switch directly (e.g. tokyonight-night)
-#   theme --list              # print available themes
-#   theme --current           # print currently active theme
+#   theme                        # fuzzy interactive picker (fzf), with a palette preview
+#   theme <theme-key>            # switch directly (e.g. tokyonight-night)
+#   theme --list                 # print available themes
+#   theme --current              # print currently active theme
+#   theme --publish              # publish the active theme without switching
+#   theme <theme-key> --publish  # switch, then publish (--publish can also come first)
 #
+# To publish a picker selection, run theme first, then theme --publish.
+# Publishing updates the GitHub profile card and not-github portfolio.
+# It requires a terminal and confirmation before committing and pushing.
 # Theme keys are discovered from the active chezmoi source state.
 
 set -euo pipefail
@@ -155,11 +160,87 @@ preview_theme() {
   while ((printed < rows)); do eol; done
 }
 
+# ---- publish --------------------------------------------------------------
+
+publish_error() {
+  printf 'error: publish: %s\n' "$*" >&2
+  exit 1
+}
+
+preflight_repo() {
+  local repo=$1 prefix dirty file remote_head
+  local excludes=()
+  shift
+  prefix=$(git -C "$repo" rev-parse --show-prefix 2>/dev/null) && [[ -z "$prefix" ]] \
+    || publish_error "$repo: expected a Git checkout at this path"
+  [[ $(git -C "$repo" symbolic-ref -q HEAD) == refs/heads/main ]] \
+    || publish_error "$repo: must be on branch main"
+  for file; do excludes+=(":(exclude,glob)$file"); done
+  dirty=$(git -C "$repo" status --porcelain --untracked-files=all --no-renames \
+    --ignore-submodules=none -- . "${excludes[@]}") || publish_error "$repo: could not check status"
+  [[ -z "$dirty" ]] || publish_error "$repo: unrelated changes; commit or remove them first:"$'\n'"$dirty"
+  git -C "$repo" fetch --no-tags --no-recurse-submodules origin refs/heads/main:refs/remotes/origin/main \
+    || publish_error "$repo: could not fetch origin/main"
+  remote_head=$(git -C "$repo" rev-parse --verify refs/remotes/origin/main) &&
+    [[ $(git -C "$repo" rev-parse --verify HEAD) == "$remote_head" ]] \
+    || publish_error "$repo: local main must match origin/main exactly (no ahead, behind, or diverged commits)"
+}
+
+show_publish_diff() {
+  local repo=$1 untracked
+  shift
+  echo ":: $repo: rendered; diff from HEAD"
+  git -C "$repo" --no-pager diff --stat HEAD -- "$@" || publish_error "$repo: could not show diff"
+  untracked=$(git -C "$repo" ls-files --others --exclude-standard -- "$@") \
+    || publish_error "$repo: could not list new files"
+  if [[ -n "$untracked" ]]; then printf ' New files:\n%s\n' "$untracked"; fi
+}
+
+push_theme() {
+  local repo=$1 paths
+  local files=()
+  shift
+  paths=$(
+    git -C "$repo" diff --name-only --no-renames HEAD -- "$@" &&
+      git -C "$repo" ls-files --others --exclude-standard -- "$@"
+  ) || publish_error "$repo: could not list rendered changes"
+  if [[ -z "$paths" ]]; then
+    echo ":: $repo: no changes; skipped"
+    return
+  fi
+  mapfile -t files <<<"$paths"
+  [[ $(git -C "$repo" symbolic-ref -q HEAD) == refs/heads/main ]] \
+    || publish_error "$repo: no longer on branch main; not committed"
+  git -C "$repo" add -A -- "${files[@]}" || publish_error "$repo: staging failed; not committed"
+  git -C "$repo" commit --only -m "theme: $TARGET" -- "${files[@]}" \
+    || publish_error "$repo: commit failed; not pushed"
+  echo ":: $repo: committed"
+  git -C "$repo" push origin HEAD:refs/heads/main || publish_error "$repo: committed locally, but push failed"
+  echo ":: $repo: pushed to origin/main"
+}
+
+publish_theme() {
+  local answer
+  cz-profile-card --card "$PROFILE_REPO/card.json" "$PROFILE_REPO/whoami.svg" \
+    || publish_error "$PROFILE_REPO: render failed; neither repo committed"
+  show_publish_diff "$PROFILE_REPO" "${PROFILE_FILES[@]}"
+  (cd "$PORTFOLIO_REPO" && bun run sync-theme) \
+    || publish_error "$PORTFOLIO_REPO: render failed; neither repo committed"
+  show_publish_diff "$PORTFOLIO_REPO" "${PORTFOLIO_FILES[@]}"
+
+  if ! read -r -p 'Commit and push theme updates to both repos? [y/N] ' answer || [[ ! "$answer" =~ ^[yY]$ ]]; then
+    echo ':: publish declined; rendered files left uncommitted in both repos'
+    return
+  fi
+  push_theme "$PROFILE_REPO" "${PROFILE_FILES[@]}"
+  push_theme "$PORTFOLIO_REPO" "${PORTFOLIO_FILES[@]}"
+}
+
 # ---- arg handling ---------------------------------------------------------
 
 case "${1:-}" in
   -h|--help)
-    sed -n '2,9p' "$0" | sed 's/^# \?//'
+    sed -n '2,/^$/{s/^#//; s/^ //; p;}' "$0"
     exit 0
     ;;
   --list|-l)
@@ -178,6 +259,17 @@ esac
 
 CURRENT="$(current_theme)"
 TARGET="${1:-}"
+PUBLISH=false
+if [[ "$TARGET" == --publish ]]; then
+  PUBLISH=true
+  TARGET="${2:-$CURRENT}"
+elif [[ "${2:-}" == --publish ]]; then
+  PUBLISH=true
+fi
+if $PUBLISH; then
+  [[ $# -le 2 && -n "$TARGET" ]] || publish_error 'usage: theme [<theme-key>] --publish'
+  [[ -t 0 ]] || publish_error '--publish requires a terminal on stdin'
+fi
 
 if [[ -z "$TARGET" ]]; then
   if command -v fzf >/dev/null 2>&1; then
@@ -203,8 +295,24 @@ if ! is_valid "$TARGET"; then
   exit 1
 fi
 
+if $PUBLISH; then
+  for cmd in cz-profile-card bun; do
+    command -v "$cmd" >/dev/null || publish_error "$cmd is required on PATH"
+  done
+  PROFILE_REPO=${THEME_PROFILE_REPO:-$HOME/code/brendanlees}
+  PORTFOLIO_REPO=${THEME_PORTFOLIO_REPO:-$HOME/code/homelab/forgejo-bridge}
+  PROFILE_FILES=(whoami.svg README.md)
+  PORTFOLIO_FILES=(src/styles/themes.css src/data/themes.json public/favicon.svg)
+  preflight_repo "$PROFILE_REPO" whoami.svg
+  preflight_repo "$PORTFOLIO_REPO" "${PORTFOLIO_FILES[@]}"
+fi
+
 if [[ "$TARGET" == "$CURRENT" ]]; then
-  echo "theme is already '$TARGET' — nothing to do"
+  if $PUBLISH; then
+    publish_theme
+  else
+    echo "theme is already '$TARGET' — nothing to do"
+  fi
   exit 0
 fi
 
@@ -357,3 +465,7 @@ cat <<'EOF'
 :: open a new shell for sesh / gum to pick up other env-var theme vars
    (or run: source ~/.zshrc)
 EOF
+
+if $PUBLISH; then
+  publish_theme
+fi
