@@ -36,6 +36,15 @@ if [[ "${1:-}" == "status" && "${2:-}" == "--raw" ]]; then
   esac
 fi
 
+if [[ "${1:-}" == "sync" ]]; then
+  if [[ "${BW_SYNC_MODE:-}" == "fail" ]]; then
+    echo "sync failed: fixture" >&2
+    exit 1
+  fi
+  echo "Syncing complete."
+  exit 0
+fi
+
 if [[ "${BW_MODE:-}" == "missing-session" ]]; then
   echo "not logged in" >&2
   exit 1
@@ -387,6 +396,10 @@ attachment_home=$(new_home attachment)
 : > "$bw_log"
 attachment_output=$(BW_ATTACHMENT_MODE=present run_rendered_refresh "$attachment_home" personal --fail 2>&1)
 assert_contains "$bw_log" 'get attachment manifest-attachment-id --itemid manifest-record-id --raw'
+# Sync runs after the unlock check and before the manifest is read.
+[[ $(sed -n '1p' "$bw_log") == 'status --raw' ]]
+[[ $(sed -n '2p' "$bw_log") == 'sync' ]]
+[[ $(sed -n '3p' "$bw_log") == "get item manifest'quoted" ]]
 assert_contains "$attachment_home/.ssh/config.d/personal.conf" 'Host attachment-host'
 assert_not_contains "$attachment_home/.ssh/config.d/personal.conf" 'Host example-personal-host'
 assert_contains "$attachment_home/.ssh/public-keys/attachment_key.pub" 'ssh-ed25519 AAAA-attachment fixture'
@@ -410,6 +423,18 @@ legacy_home=$(new_home unrelated-attachment)
 BW_ATTACHMENT_MODE=unrelated run_refresh "$legacy_home" personal --fail
 assert_contains "$legacy_home/.ssh/config.d/personal.conf" 'Host example-personal-host'
 assert_not_contains "$bw_log" 'get attachment'
+
+# A failed sync warns and still reads the cached manifest.
+sync_home=$(new_home sync-failure)
+: > "$bw_log"
+if ! sync_output=$(BW_SYNC_MODE=fail run_refresh "$sync_home" personal 2>&1); then
+  echo "expected failed bw sync to keep using cached data" >&2
+  echo "$sync_output" >&2
+  exit 1
+fi
+[[ "$sync_output" == *"warn: Bitwarden sync failed"* ]]
+assert_contains "$bw_log" 'get item manifest'
+assert_contains "$sync_home/.ssh/config.d/personal.conf" 'Host example-personal-host'
 
 # A broken or ambiguous attachment must not fall back to stale Notes or replace config.
 for mode in download-failure invalid-json invalid-shape duplicate; do
@@ -496,6 +521,7 @@ if [[ "$locked_output" != *"warn: Bitwarden CLI is locked"* ]]; then
   exit 1
 fi
 assert_contains "$bw_log" "status --raw"
+assert_not_contains "$bw_log" "sync"
 assert_not_contains "$bw_log" "get item"
 assert_not_exists "$locked_home/.ssh/config.d/personal.conf"
 

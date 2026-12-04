@@ -289,8 +289,13 @@ for scope in personal work homelab; do
   fi
 done
 
+# A stale local cache can point at replaced attachments; keep going on failure so Notes-based manifests still work offline.
+if ! bw sync >/dev/null; then
+  warn "Bitwarden sync failed; using cached vault data"
+fi
+
 info "reading SSH Bitwarden manifest"
-if ! manifest_item_json=$(bw get item "$manifest_item" 2>/dev/null); then
+if ! manifest_item_json=$(bw get item "$manifest_item"); then
   die_or_skip "unable to read SSH Bitwarden manifest item '$manifest_item'"
 fi
 
@@ -310,7 +315,7 @@ elif ((attachment_count == 1)); then
     die_or_skip "SSH Bitwarden manifest attachment requires item and attachment IDs"
   fi
   info "reading SSH manifest attachment '$manifest_attachment_name'"
-  if ! manifest_json=$(bw get attachment "$attachment_id" --itemid "$manifest_id" --raw 2>/dev/null); then
+  if ! manifest_json=$(bw get attachment "$attachment_id" --itemid "$manifest_id" --raw); then
     die_or_skip "unable to read SSH manifest attachment '$manifest_attachment_name'"
   fi
   if ! manifest_json=$(jq -cse 'if length == 1 then .[0] else error("expected one JSON value") end' \
@@ -395,7 +400,7 @@ while IFS= read -r host_alias; do
       ensure_private_path expanded_key_path "$key_path"
       key_parent=$(dirname "$expanded_key_path")
       chmod 700 "$key_parent" 2>/dev/null || true
-      if ! key_item_json=$(bw get item "$key_item" 2>/dev/null); then
+      if ! key_item_json=$(bw get item "$key_item"); then
         die_or_skip "unable to read SSH key item '$key_item'"
       fi
       if ! private_key=$(jq -er '.sshKey.privateKey // empty' <<< "$key_item_json"); then
