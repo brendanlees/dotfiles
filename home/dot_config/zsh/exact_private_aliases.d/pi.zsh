@@ -8,6 +8,12 @@ pic() {
     pi --append-system-prompt "Coordinator mode is on for this session. Before your first reply, read $HOME/.pi/agent/skills/pi-coordinator/SKILL.md and follow it for the rest of the session." "$@"
 }
 
+# Plain `pi` plus the lab MCP servers (Hermes, Home Assistant, UniFi), which
+# pi-config keeps out of the default set. Extra arguments pass through.
+pi-lab() {
+    PI_MCP_POLICY_FILE="$HOME/.pi/agent/mcp-servers.lab.json" pi "$@"
+}
+
 # Coordinator mode for Steady Digital work: board-aware from the first turn,
 # without the homelab-only MCP servers.
 pi-sd() {
