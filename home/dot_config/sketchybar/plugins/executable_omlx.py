@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""Show local Qwen activity without starting models or recording request content."""
+"""Show local oMLX activity for the main alias without starting models or recording request content."""
 
 import http.client
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 from urllib.parse import urlencode
+
+MAIN_ALIAS = "main"
+# Popup rows, top to bottom. Keep in step with items/omlx.sh.
+ROWS = ("model", "others", "requests", "tokens", "cached", "scope")
 
 
 class Unavailable(Exception):
@@ -56,19 +61,30 @@ def count(data, key):
     return value
 
 
-def qwen_activity(data):
+def main_model_id(status):
+    """Return the model id oMLX serves under the main alias, or None."""
+    for model in status["models"]:
+        if model.get("model_alias") == MAIN_ALIAS:
+            return model["id"]
+    return None
+
+
+def activity_models(data):
     models = data["active_models"]["models"]
     if not isinstance(models, list):
         raise ValueError("Invalid activity")
-    qwen = []
     for model in models:
-        if "qwen" in model["id"].lower():
-            count(model, "active_requests")
-            count(model, "waiting_requests")
-            if type(model["is_loading"]) is not bool:
-                raise ValueError("Invalid loading state")
-            qwen.append(model)
-    return qwen
+        count(model, "active_requests")
+        count(model, "waiting_requests")
+        if type(model["is_loading"]) is not bool:
+            raise ValueError("Invalid loading state")
+    return models
+
+
+def short_name(model_id):
+    """Turn an oMLX model id such as Qwen3.8-27B-UD-Q4_K_M into Qwen3.8 27B."""
+    name = re.sub(r"[-_](UD-)?(Q\d\w*|bf16|fp16|\d+bit)$", "", model_id, flags=re.IGNORECASE)
+    return re.sub(r"[-_]+", " ", name).strip() or model_id
 
 
 def activity_label(models):
@@ -91,43 +107,54 @@ def compact(value):
     return str(value)
 
 
-def details(client, models):
-    if not models:
-        return ["No Qwen model loaded", "Requests · none",
-                "Tokens · unavailable", "Cached input · unavailable",
-                "oMLX is online · models load on demand"]
-    active = sum(count(model, "active_requests") for model in models)
-    waiting = sum(count(model, "waiting_requests") for model in models)
-    lines = [
-        "Model · " + ", ".join(model["id"] for model in models),
-        f"Requests · {active} active · {waiting} queued",
-        "Tokens · unavailable",
-        "Cached input · unavailable",
-        "Qwen session · since server restart or stats reset",
-    ]
+def model_line(main_id, main_models):
+    if main_id is None:
+        return "Alias main · no model assigned"
+    if not main_models:
+        return f"Alias main · {main_id} · not loaded"
+    return f"Alias main · {main_id}"
+
+
+def others_line(others):
+    if not others:
+        return "Other models · none"
+    return "Other models · " + ", ".join(
+        f"{model['id']} · {activity_label([model])[0].lower()}" for model in others
+    )
+
+
+def details(client, main_id, main_models, others):
+    rows = [model_line(main_id, main_models), others_line(others)]
+    if not main_models:
+        return rows + ["Requests · none", "Tokens · unavailable",
+                       "Cached input · unavailable",
+                       "oMLX is online · models load on demand"]
+    model = main_models[0]
+    rows.append(f"Requests · {count(model, 'active_requests')} active"
+                f" · {count(model, 'waiting_requests')} queued")
+    tokens = "Tokens · unavailable"
+    cached = "Cached input · unavailable"
     try:
-        totals = dict.fromkeys(("total_prompt_tokens", "total_completion_tokens", "total_cached_tokens"), 0)
-        for model in models:
-            stats = client.get("/admin/api/stats?" + urlencode({"model": model["id"], "scope": "session"}))
-            for key in totals:
-                totals[key] += count(stats, key)
-        lines[2] = (f"Tokens · {compact(totals['total_prompt_tokens'])} in"
-                    f" · {compact(totals['total_completion_tokens'])} out")
+        stats = client.get("/admin/api/stats?" + urlencode({"model": main_id, "scope": "session"}))
+        prompt = count(stats, "total_prompt_tokens")
+        completion = count(stats, "total_completion_tokens")
+        cached_tokens = count(stats, "total_cached_tokens")
+        tokens = f"Tokens · {compact(prompt)} in · {compact(completion)} out"
         # Cached tokens are a subset of input, not additional usage.
-        lines[3] = f"Cached input · {compact(totals['total_cached_tokens'])}"
+        cached = f"Cached input · {compact(cached_tokens)}"
     except (Unavailable, OSError, ValueError, KeyError, TypeError, AttributeError):
         pass  # Activity stays useful if the optional token endpoint fails.
-    return lines
+    return rows + [tokens, cached, "Session · since server restart or stats reset"]
 
 
 def sketchybar(*args):
     return subprocess.check_output(["sketchybar", *args], text=True)
 
 
-def paint(label, color, lines):
-    args = ["--set", "omlx", "drawing=on", "label=Qwen · " + label,
+def paint(name, label, color, lines):
+    args = ["--set", "omlx", "drawing=on", "label=" + name + " · " + label,
             "icon.color=" + os.environ[color]]
-    for row, line in zip(("model", "requests", "tokens", "cached", "scope"), lines):
+    for row, line in zip(ROWS, lines):
         args += ["--set", "omlx." + row, "label=" + line]
     sketchybar(*args)
 
@@ -151,13 +178,20 @@ def main():
 
     try:
         client = Client()
-        models = qwen_activity(client.get("/admin/api/activity"))
-        label, color = activity_label(models)
-        lines = details(client, models) if showing else []
+        main_id = main_model_id(client.get("/v1/models/status"))
+        models = activity_models(client.get("/admin/api/activity"))
+        main_models = [model for model in models if model["id"] == main_id]
+        others = [model for model in models if model["id"] != main_id]
+        if main_id is None:
+            name, label, color = "main", "Not set", "MUTED"
+        else:
+            name = short_name(main_id)
+            label, color = activity_label(main_models)
+        lines = details(client, main_id, main_models, others) if showing else []
     except (Unavailable, OSError, ValueError, KeyError, TypeError, AttributeError):
         sketchybar("--set", "omlx", "drawing=off", "popup.drawing=off")
         return
-    paint(label, color, lines)
+    paint(name, label, color, lines)
 
 
 if __name__ == "__main__":

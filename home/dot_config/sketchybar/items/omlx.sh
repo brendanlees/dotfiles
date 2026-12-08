@@ -9,7 +9,7 @@ sketchybar --add event omlx_toggle \
     icon="" \
     icon.color="$MUTED" \
     icon.padding_right=4 \
-    label="Qwen · Checking" \
+    label="oMLX · Checking" \
     label.font="$FONT:Regular:11.0" \
     label.padding_left=4 \
     background.border_color="$SURFACE" \
@@ -22,7 +22,7 @@ sketchybar --add event omlx_toggle \
     script="source \"$CONFIG_DIR/colors.sh\"; \"$PLUGIN_DIR/omlx.py\"" \
     --subscribe omlx mouse.clicked omlx_toggle mouse.exited.global system_woke
 
-for row in model requests tokens cached scope; do
+for row in model others requests tokens cached scope; do
     sketchybar --add item "omlx.$row" popup.omlx \
         --set "omlx.$row" \
         icon.drawing=off \
@@ -33,4 +33,5 @@ for row in model requests tokens cached scope; do
         label.padding_left=12 \
         label.padding_right=12
 done
-sketchybar --set omlx.scope label.color="$MUTED"
+sketchybar --set omlx.others label.color="$MUTED" \
+    --set omlx.scope label.color="$MUTED"
