@@ -55,7 +55,7 @@ assert 'alt="brendan, fixture tagline' in readme and "beta &amp; gamma" in readm
 PY
 cp "$checkout/whoami.svg" "$tmpdir/first.svg"
 cp "$checkout/README.md" "$tmpdir/first.md"
-card "$checkout/whoami.svg" | grep -q 'already matches'
+grep -q 'already matches' <<<"$(card "$checkout/whoami.svg")"
 cmp "$tmpdir/first.svg" "$checkout/whoami.svg"
 cmp "$tmpdir/first.md" "$checkout/README.md"
 [[ -z $(find "$checkout" -name '.*.tmp') ]] || { echo 'temporary file left behind' >&2; exit 1; }

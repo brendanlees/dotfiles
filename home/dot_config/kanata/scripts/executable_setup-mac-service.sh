@@ -76,7 +76,7 @@ echo ""
 
 # Verify it's running
 echo "10. Verifying service status..."
-if sudo launchctl list | grep -q xbxd.kanata; then
+if grep -q xbxd.kanata <<<"$(sudo launchctl list)"; then
     echo "   ✓ Service is running!"
     echo ""
     sudo launchctl list | grep xbxd.kanata
