@@ -85,35 +85,48 @@ local function expand(path)
   return path
 end
 
--- Rex's built-in Go to Directory stays on shift+cmd+g.
+-- Each project gets its own session named after it, as sesh did. Picking a
+-- project whose session already exists switches to it. Rex's built-in Go to
+-- Directory stays on shift+cmd+g.
 rex.action{
   name = "project_picker",
   title = "Open Project…",
   run = function(ctx, args)
-    local items = {}
+    local items, dirs = {}, {}
     for _, project in ipairs(projects) do
+      dirs[project[1]] = expand(project[2])
       items[#items + 1] = {
-        id = expand(project[2]),
+        id = project[1],
         title = project[1],
         subtitle = project[2],
         icon = "folder",
       }
     end
-    local dir, why = rex.ui.pick{
+    local name, why = rex.ui.pick{
       title = "Open project",
       placeholder = "Filter projects",
       items = items,
     }
-    if dir == nil then
+    if name == nil then
       if why ~= "cancelled" then rex.log("warn", "project_picker: " .. why) end
       return
     end
-    rex.session.new_window{
-      layout = rex.layout.block{
-        flavor = "com.superlogical.terminal.shell",
-        options = { cwd = dir },
-      },
-    }
+    for _, session in ipairs(rex.call("session.list", {}).sessions) do
+      if session.label == name then
+        rex.client.queue("session.select", { session_id = session.session_id })
+        return
+      end
+    end
+    local created = rex.call("session.create", {
+      label = name,
+      initial_windows = { {
+        layout = rex.layout.block{
+          flavor = "com.superlogical.terminal.shell",
+          options = { cwd = dirs[name] },
+        },
+      } },
+    })
+    rex.client.queue("session.select", { session_id = created.session_id })
   end,
 }
 rex.bind("ctrl+b>shift+k", "project_picker")
@@ -126,12 +139,50 @@ rex.bind("ctrl+b>p", "client.tab.previous")
 rex.bind("ctrl+shift+h", "client.tab.previous")
 rex.bind("ctrl+b>n", "client.tab.next")
 rex.bind("ctrl+shift+l", "client.tab.next")
--- Herdr's prefix+L toggled the last workspace; Rex has no last-used toggle.
-rex.bind("ctrl+b>shift+l", "client.tab.previous")
+-- Herdr's prefix+L toggled the last workspace. Stepping back to the last
+-- focused block outside this session toggles between the two most recent.
+rex.action{
+  name = "last_session",
+  title = "Go to Last Session",
+  run = function(ctx, args)
+    local back = rex.call("focus_history.reverse", { not_session_id = ctx.session_id })
+    if back.reversed then
+      rex.client.queue("session.select", { session_id = back.session_id, window_id = back.window_id })
+    end
+  end,
+}
+rex.bind("ctrl+b>shift+l", "last_session")
+
+-- Reorder sessions in the sidebar and session picker.
+rex.action{
+  name = "move_session",
+  title = "Move Session",
+  args = { direction = "string" },
+  run = function(ctx, args)
+    local sessions = rex.call("session.list", {}).sessions
+    for i, session in ipairs(sessions) do
+      if session.session_id == ctx.session_id then
+        local before
+        if args.direction == "up" then
+          if i == 1 then return end
+          before = sessions[i - 1].session_id
+        else
+          if i == #sessions then return end
+          before = sessions[i + 2] and sessions[i + 2].session_id
+        end
+        rex.call("session.move", { session_id = ctx.session_id, before_session_id = before })
+        return
+      end
+    end
+  end,
+}
+rex.bind("ctrl+shift+j", "move_session", { direction = "down" })
+rex.bind("ctrl+shift+k", "move_session", { direction = "up" })
 -- Stands in for Herdr's prefix+t "jump to anything".
 rex.bind("ctrl+b>g", "pane.go_to")
 rex.bind("ctrl+b>b", "client.sidebar.toggle")
 rex.bind("ctrl+b>shift+n", "session.new")
+rex.bind("ctrl+b>shift+w", "session.rename")
 -- Rex's copy mode already uses vi keys (v selects, y yanks).
 rex.bind("ctrl+b>[", "pane.copy_mode.enter")
 -- Stand-in for tmux's agent-next.sh.
