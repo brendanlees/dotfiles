@@ -62,6 +62,14 @@ case "$item_id" in
     field_name="work_field"
     field_value="work-value"
     ;;
+  e66f6d4c-d64b-4662-8070-b51b017d2b2e)
+    field_name="api_key"
+    field_value="exa-fixture-key"
+    ;;
+  b70fd73a-39d2-4859-aaac-b40d008dcc34)
+    field_name="api_key"
+    field_value="context7-fixture-key"
+    ;;
   *)
     echo "unexpected bw item id: $item_id" >&2
     exit 64
@@ -160,6 +168,8 @@ assert data['bw_ha_mcp']['secret_path'] == 'ha-mcp-value'
 assert data['bw_executor_work']['bearer_token'] == 'executor-token'
 assert data['bw_forgejo']['forge_token'] == 'fixture-forge-token'
 assert data['bw_vicinae']['weekly_tasks_url'] == 'https://hooks.example.invalid/weekly-tasks?token=fixture'
+assert data['bw_exa']['api_key'] == 'exa-fixture-key'
+assert data['bw_context7']['api_key'] == 'context7-fixture-key'
 PY
 }
 
@@ -179,7 +189,9 @@ assert_bw_item_ids "personal" \
   "007b0e02-0af0-41e4-9779-b42d0156e6aa" \
   "afa4395b-8044-46b1-86c9-b48d007e82ac" \
   "0c4c3b88-6ed3-49a0-9f59-b487007acf3e" \
-  "ce6cc659-50b0-43c1-a15c-b4f20011264f"
+  "ce6cc659-50b0-43c1-a15c-b4f20011264f" \
+  "e66f6d4c-d64b-4662-8070-b51b017d2b2e" \
+  "b70fd73a-39d2-4859-aaac-b40d008dcc34"
 
 INIT_TOKEN=fixture-injected-token assert_bw_item_ids "personal,work" \
   "acf48b07-70b7-43d0-9b2d-b42d0149b091" \
@@ -190,7 +202,9 @@ INIT_TOKEN=fixture-injected-token assert_bw_item_ids "personal,work" \
   "afa4395b-8044-46b1-86c9-b48d007e82ac" \
   "0c4c3b88-6ed3-49a0-9f59-b487007acf3e" \
   "0b9286df-9ffc-4ab8-996e-b42d014e44d4" \
-  "ce6cc659-50b0-43c1-a15c-b4f20011264f"
+  "ce6cc659-50b0-43c1-a15c-b4f20011264f" \
+  "e66f6d4c-d64b-4662-8070-b51b017d2b2e" \
+  "b70fd73a-39d2-4859-aaac-b40d008dcc34"
 
 if grep -q '^bw ' "$bw_log"; then
   echo 'rbw was available but init called bw' >&2

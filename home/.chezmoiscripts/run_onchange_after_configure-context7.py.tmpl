@@ -1,0 +1,31 @@
+{{- if and (ne .chezmoi.os "windows") (stat (joinPath .chezmoi.homeDir ".pi/agent")) (hasKey . "bw_context7") (hasKey .bw_context7 "api_key") .bw_context7.api_key -}}
+#!/usr/bin/env python3
+"""Write the Context7 key config with mode 0600 once the Pi checkout exists.
+
+Runs only with ~/.pi/agent present and the Bitwarden key cached; otherwise it
+leaves any hand-set config alone.
+"""
+
+import json
+import os
+from pathlib import Path
+
+API_KEY = {{ .bw_context7.api_key | toJson }}
+
+
+def main() -> None:
+    target = Path.home() / ".pi" / "agent" / "extensions" / "context7" / "config.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_suffix(".json.tmp")
+    temporary.unlink(missing_ok=True)
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w") as handle:
+        json.dump({"apiKey": API_KEY}, handle, indent=2)
+        handle.write("\n")
+    os.replace(temporary, target)
+    print(f"configured Context7 key in {target}")
+
+
+if __name__ == "__main__":
+    main()
+{{- end -}}

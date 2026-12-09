@@ -84,3 +84,12 @@ With the vault unlocked, `cz-bw-fields <search> [field...]` prints a lookup bloc
 ```sh
 cz-bw-fields ha-mcp secret_path
 ```
+
+## pi web access and context7 keys
+
+The Exa key (`bw_exa.api_key`) and the Context7 key (`bw_context7.api_key`) are cached at init like the other items. They are written only where `~/.pi/agent` exists, so the pi-config checkout is present.
+
+- `~/.config/pi/web-search.json` renders from `dot_config/pi/private_web-search.json.tmpl`, gated in `.chezmoiignore`. The Exa key is omitted when absent.
+- `~/.pi/agent/extensions/context7/config.json` is written by `run_onchange_after_configure-context7.py.tmpl` with mode 0600. The `.pi` path belongs to the pi-config external, so chezmoi cannot manage a source file there. The script skips the write when the key is absent, which leaves a hand-set config alone.
+
+After a key changes, run `chezmoi init --apply brendanlees` to refresh the cache. A plain `chezmoi apply` cannot see the new value.

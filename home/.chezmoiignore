@@ -91,6 +91,11 @@ Library/LaunchAgents/com.brendan.codexbar-usage.plist
 .config/mcp
 {{- end }}
 
+{{- /* The web-search config follows the pi-config checkout. Context7 is written by run_onchange_after_configure-context7.py.tmpl, which has the same gate. */}}
+{{- if not (stat (joinPath .chezmoi.homeDir ".pi/agent")) }}
+.config/pi/web-search.json
+{{- end }}
+
 {{- if ne .chezmoi.os "linux" }}
 .local/bin/*
 !.local/bin/theme

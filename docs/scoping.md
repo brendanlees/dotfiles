@@ -75,6 +75,8 @@ if you intentionally need project-specific tools as root, override `MISE_IGNORED
 
 personal machines bootstrap private `.pi` and `.claude` repositories. those repositories own their settings, packages and instructions; dotfiles supply the shared theme bridge and the `~/.agents` link.
 
+the pi web-search config and the Context7 key file render only where `~/.pi/agent` exists. `.chezmoiignore` gates the web-search target on that path. The Context7 write is gated inside its run_onchange script. See [pi web access and context7 keys](secrets.md#pi-web-access-and-context7-keys).
+
 removing the personal role stops managing the private harness repositories; it must not delete them or unrelated user directories. `~/.agents` is a managed symlink, so it is removed when no longer in scope, leaving its source intact.
 
 on personal macOS and Windows machines, `cz-private-agent-skills reconcile` links direct skills from the configured private checkout into the shared skill directory. It clones a missing checkout but does not pull or reset an existing one. `deactivate` removes only owned links and Git excludes, keeping the checkout and machine configuration. Updating or deleting the private repository is an explicit Git/filesystem operation, outside this helper.

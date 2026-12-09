@@ -1,0 +1,6 @@
+{{- /* Search order: Exa when keyed, then the default fetch chain (plain HTTP only, since hosted fetchers stay off). Self-hosted SearXNG and Firecrawl wait on the SSRF decision in docs/secrets.md. */ -}}
+{{- $cfg := dict "toolActivation" "eager" -}}
+{{- if and (hasKey . "bw_exa") (hasKey .bw_exa "api_key") .bw_exa.api_key -}}
+{{-   $_ := set $cfg "exaApiKey" .bw_exa.api_key -}}
+{{- end -}}
+{{ $cfg | toPrettyJson }}
