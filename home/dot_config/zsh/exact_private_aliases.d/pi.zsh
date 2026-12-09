@@ -14,6 +14,12 @@ pi-lab() {
     PI_MCP_POLICY_FILE="$HOME/.pi/agent/mcp-servers.lab.json" pi "$@"
 }
 
+# Coordinator mode plus the lab MCP servers. zsh exports the prefix assignment
+# while pic runs, so pi still sees it.
+pic-lab() {
+    PI_MCP_POLICY_FILE="$HOME/.pi/agent/mcp-servers.lab.json" pic "$@"
+}
+
 # Coordinator mode for Steady Digital work: board-aware from the first turn,
 # without the homelab-only MCP servers.
 pi-sd() {
