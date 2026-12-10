@@ -1,0 +1,14 @@
+{{- /* Self-hosted SearXNG and Firecrawl need the Traefik address, which also sets the one /32 SSRF range. Without a valid address, render only the Exa key and toolActivation. Exa stays out of fetch routing. Hosted fetchers stay off. */ -}}
+{{- $cfg := dict "toolActivation" "eager" -}}
+{{- if and (hasKey . "bw_exa") (hasKey .bw_exa "api_key") .bw_exa.api_key -}}
+{{-   $_ := set $cfg "exaApiKey" .bw_exa.api_key -}}
+{{- end -}}
+{{- $addr := dig "pi_web" "traefik_address" "" . -}}
+{{- if regexMatch "^([0-9]{1,3}\\.){3}[0-9]{1,3}$" $addr -}}
+{{-   $_ := set $cfg "searxngBaseUrl" "https://search.lab.brendans.cloud" -}}
+{{-   $_ := set $cfg "firecrawlBaseUrl" "https://firecrawl.lan.brendans.cloud" -}}
+{{-   $_ := set $cfg "firecrawlFreshScrape" true -}}
+{{-   $_ := set $cfg "fetchRouting" (dict "providers" (list "http" "firecrawl")) -}}
+{{-   $_ := set $cfg "ssrf" (dict "allowRanges" (list (printf "%s/32" $addr))) -}}
+{{- end -}}
+{{ $cfg | toPrettyJson }}
