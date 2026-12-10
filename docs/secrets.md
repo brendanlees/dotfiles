@@ -90,6 +90,7 @@ cz-bw-fields ha-mcp secret_path
 The Exa key (`bw_exa.api_key`) and the Context7 key (`bw_context7.api_key`) are cached at init like the other items. They are written only where `~/.pi/agent` exists, so the pi-config checkout is present.
 
 - `~/.config/pi/web-search.json` renders from `dot_config/pi/private_web-search.json.tmpl`, gated in `.chezmoiignore`. The Exa key is omitted when absent.
+- The Traefik IPv4 address is local, not committed. It is read from `pi_web.traefik_address` in the chezmoi config, or prompted once on an interactive personal init. A valid address enables SearXNG (`search.lab.brendans.cloud`), Firecrawl (`firecrawl.lan.brendans.cloud`), the `http` then `firecrawl` fetch chain, and one `/32` entry in `ssrf.allowRanges`. Any other value omits all four, so no half-configured file is written. This `/32` is global, so `fetch_content` can reach any host that resolves to that Traefik address. Exa stays out of fetch routing, and hosted fetchers stay off.
 - `~/.pi/agent/extensions/context7/config.json` is written by `run_onchange_after_configure-context7.py.tmpl` with mode 0600. The `.pi` path belongs to the pi-config external, so chezmoi cannot manage a source file there. The script skips the write when the key is absent, which leaves a hand-set config alone.
 
 After a key changes, run `chezmoi init --apply brendanlees` to refresh the cache. A plain `chezmoi apply` cannot see the new value.

@@ -8,6 +8,8 @@ trap 'rm -rf "$tmpdir"' EXIT
 
 exa_sentinel='exa-fixture-key'
 context7_sentinel='context7-fixture-key'
+# Documentation-range fixture; the real Traefik address stays in local chezmoi data.
+traefik_fixture='192.0.2.10'
 
 minimal_source="$tmpdir/source"
 mkdir -p "$minimal_source/dot_config/pi" "$minimal_source/.chezmoiscripts"
@@ -29,12 +31,27 @@ role_data() {
     '  headless = false' '  ephemeral = false' '  minimal = false'
 }
 
-# Fixture TOML is assembled from the sentinel variables, not literal values.
+# Fixture TOML is assembled from variables, not literal values.
 keyed_config=$(
   printf '[data]\n'
   role_data
   printf '\n[data.bw_exa]\n  api_key = "%s"\n' "$exa_sentinel"
   printf '\n[data.bw_context7]\n  api_key = "%s"\n' "$context7_sentinel"
+  printf '\n[data.pi_web]\n  traefik_address = "%s"\n' "$traefik_fixture"
+)
+unset_config=$(
+  printf '[data]\n'
+  role_data
+  printf '\n[data.bw_exa]\n  api_key = "%s"\n' "$exa_sentinel"
+  printf '\n[data.bw_context7]\n  api_key = "%s"\n' "$context7_sentinel"
+  printf '\n[data.pi_web]\n  traefik_address = ""\n'
+)
+invalid_config=$(
+  printf '[data]\n'
+  role_data
+  printf '\n[data.bw_exa]\n  api_key = "%s"\n' "$exa_sentinel"
+  printf '\n[data.bw_context7]\n  api_key = "%s"\n' "$context7_sentinel"
+  printf '\n[data.pi_web]\n  traefik_address = "10.0.0.0/8"\n'
 )
 absent_config=$(
   printf '[data]\n'
@@ -66,11 +83,11 @@ render() {
   fi
 }
 
-# Keys present on a Pi checkout machine: both targets render with their key at
-# mode 0600, and ssrf or hosted-fetch settings stay out of the search config.
+# Address and keys present: the self-hosted endpoints, the fetch chain and one
+# /32 range render; Exa stays out of fetch routing; hosted fetchers stay off.
 render keyed "$keyed_config" yes
 keyed_home="$tmpdir/home-keyed"
-EXA="$exa_sentinel" CTX="$context7_sentinel" python3 - "$keyed_home" <<'PY'
+EXA="$exa_sentinel" CTX="$context7_sentinel" ADDR="$traefik_fixture" python3 - "$keyed_home" <<'PY'
 import json
 import os
 import sys
@@ -81,8 +98,12 @@ search = json.loads((home / ".config/pi/web-search.json").read_text())
 context7 = json.loads((home / ".pi/agent/extensions/context7/config.json").read_text())
 assert search.get("exaApiKey") == os.environ["EXA"], "web-search.json missing the Exa key"
 assert context7 == {"apiKey": os.environ["CTX"]}, "context7 config has unexpected shape"
-for forbidden in ("ssrf", "allowRemoteHostedProviders", "fetchRouting"):
-    assert forbidden not in search, f"web-search.json must not set {forbidden} yet"
+assert search["searxngBaseUrl"] == "https://search.lab.brendans.cloud"
+assert search["firecrawlBaseUrl"] == "https://firecrawl.lan.brendans.cloud"
+assert search["fetchRouting"]["providers"] == ["http", "firecrawl"], "fetch chain must be http then firecrawl"
+assert search["ssrf"]["allowRanges"] == [f"{os.environ['ADDR']}/32"], "SSRF range must be the single /32"
+assert "allowRemoteHostedProviders" not in json.dumps(search), "hosted fetchers must stay off"
+assert "exa" not in search["fetchRouting"]["providers"], "Exa must stay out of fetch routing"
 PY
 [[ $(mode_of "$keyed_home/.config/pi/web-search.json") == 600 ]] || {
   echo "web-search.json expected mode 0600" >&2
@@ -92,6 +113,29 @@ PY
   echo "context7 config.json expected mode 0600" >&2
   exit 1
 }
+
+# Address unset or invalid: the self-hosted keys are omitted entirely rather
+# than rendering a half-configured file, and the Exa key still renders.
+for case_name in unset invalid; do
+  if [[ $case_name == unset ]]; then
+    case_config=$unset_config
+  else
+    case_config=$invalid_config
+  fi
+  render "$case_name" "$case_config" yes
+  CASE="$case_name" python3 - "$tmpdir/home-$case_name" <<'PY'
+import json
+import os
+import sys
+from pathlib import Path
+
+home = Path(sys.argv[1])
+search = json.loads((home / ".config/pi/web-search.json").read_text())
+for omitted in ("searxngBaseUrl", "firecrawlBaseUrl", "fetchRouting", "ssrf"):
+    assert omitted not in search, f"{os.environ['CASE']}: {omitted} must be omitted"
+assert search.get("exaApiKey"), f"{os.environ['CASE']}: Exa key must still render"
+PY
+done
 
 # Keys absent on a Pi checkout machine: the Exa key is omitted, and a
 # hand-set Context7 config already on the machine is left untouched.

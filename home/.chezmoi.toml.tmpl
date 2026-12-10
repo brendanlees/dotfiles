@@ -105,6 +105,17 @@
 {{-   end -}}
 {{- end -}}
 
+# --- optional Traefik address for Pi's self-hosted search and fetch ---
+# Local, non-committed value. Blank disables those providers and their SSRF range.
+{{- $pi_traefik_address := "" -}}
+{{- if and $personal (not $ephemeral) -}}
+{{-   if and (hasKey . "pi_traefik_address") .pi_traefik_address -}}
+{{-     $pi_traefik_address = .pi_traefik_address -}}
+{{-   else if stdinIsATTY -}}
+{{-     $pi_traefik_address = promptStringOnce . "pi_traefik_address" "Traefik IPv4 address for Pi search and fetch (blank to skip)" -}}
+{{-   end -}}
+{{- end -}}
+
 # --- optional ssh/bitwarden manifest settings ---
 {{- $ssh_bw_manifest_item := "" -}}
 {{- $ssh_bw_agent_sock_env := "BITWARDEN_SSH_AUTH_SOCK" -}}
@@ -253,6 +264,9 @@
 [data.ssh]
   bw_manifest_item = {{ $ssh_bw_manifest_item | quote }}
   bw_agent_sock_env = {{ $ssh_bw_agent_sock_env | quote }}
+
+[data.pi_web]
+  traefik_address = {{ $pi_traefik_address | quote }}
 
 [data.private_agent_skills]
   remote = {{ $private_agent_skills_remote | quote }}
