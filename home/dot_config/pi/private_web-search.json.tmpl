@@ -7,6 +7,7 @@
 {{- if regexMatch "^([0-9]{1,3}\\.){3}[0-9]{1,3}$" $addr -}}
 {{-   $_ := set $cfg "searxngBaseUrl" "https://search.lab.brendans.cloud" -}}
 {{-   $_ := set $cfg "firecrawlBaseUrl" "https://firecrawl.lan.brendans.cloud" -}}
+{{-   $_ := set $cfg "firecrawlFreshScrape" true -}}
 {{-   $_ := set $cfg "fetchRouting" (dict "providers" (list "http" "firecrawl")) -}}
 {{-   $_ := set $cfg "ssrf" (dict "allowRanges" (list (printf "%s/32" $addr))) -}}
 {{- end -}}

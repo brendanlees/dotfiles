@@ -100,6 +100,7 @@ assert search.get("exaApiKey") == os.environ["EXA"], "web-search.json missing th
 assert context7 == {"apiKey": os.environ["CTX"]}, "context7 config has unexpected shape"
 assert search["searxngBaseUrl"] == "https://search.lab.brendans.cloud"
 assert search["firecrawlBaseUrl"] == "https://firecrawl.lan.brendans.cloud"
+assert search["firecrawlFreshScrape"] is True, "fresh scrape must be on with the Firecrawl endpoint"
 assert search["fetchRouting"]["providers"] == ["http", "firecrawl"], "fetch chain must be http then firecrawl"
 assert search["ssrf"]["allowRanges"] == [f"{os.environ['ADDR']}/32"], "SSRF range must be the single /32"
 assert "allowRemoteHostedProviders" not in json.dumps(search), "hosted fetchers must stay off"
