@@ -7,6 +7,12 @@ Include ~/.config/colima/ssh_config
 Include ~/.ssh/config.d/*.conf
 
 Host *
+{{- if eq .chezmoi.os "darwin" }}
+  # Prefer post-quantum hybrids; macOS's /etc/ssh/crypto.conf otherwise puts ECDH P-256 first.
+  # P-384 is the classical fallback for servers without PQ support. macOS only: OpenSSH
+  # before 9.9 rejects the unknown mlkem name, and Linux defaults already prefer PQ.
+  KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com,ecdh-sha2-nistp384,curve25519-sha256,curve25519-sha256@libssh.org
+{{- end }}
   AddKeysToAgent yes
   HashKnownHosts yes
   ServerAliveInterval 60
