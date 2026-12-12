@@ -23,7 +23,7 @@ import = [
 # defaults
 # ------------------------------------------
 
-sort_order = ["tmux", "config", "zoxide"]
+sort_order = ["running", "config", "zoxide"]
 
 blacklist = [
     "^_",
@@ -60,6 +60,15 @@ name = "nvim-config"
 path = "~/.config/nvim"
 
 [[session]]
-name = "tmux-config"
-path = "~/{{ .chezmoi_dir }}/dot_config/tmux"
-startup_command = "nvim tmux.conf.tmpl"
+name = "rex-config"
+path = "~/{{ .chezmoi_dir }}/home/dot_config/rex"
+startup_command = "nvim init.lua.tmpl"
+
+{{- if and (eq .chezmoi.os "darwin") (not .headless) }}
+
+# --- rex ---
+
+# Sessions on every machine in `rex hosts`, listed as <session>@<host>.
+[rex]
+all_hosts = true
+{{- end }}
