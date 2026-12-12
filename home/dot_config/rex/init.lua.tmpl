@@ -23,17 +23,19 @@ rex.bind("repeat/h", "pane.resize", { amount = 5, direction = "left" })
 rex.bind("ctrl+alt+shift+h", "client.tab.move.backward")
 rex.bind("ctrl+alt+shift+l", "client.tab.move.forward")
 
--- ctrl+h/j/k/l move between panes unless the pane's foreground program uses
--- the key, as Herdr's pi-navigation.sh and vim-herdr-navigation did. nvim
--- hands off to Rex itself at the edge of its own splits; pi uses ctrl+j/k
--- for its lists.
+-- ctrl+h/l move between panes unless nvim is in the foreground; nvim hands
+-- off to Rex itself at the edge of its own splits. ctrl+j/k move between
+-- panes only at a shell prompt, so TUIs such as fzf, lazygit and pi get the
+-- keys for their own cursors. A foreground program that can't be read moves
+-- panes.
 local nav_keys = { left = "ctrl+h", down = "ctrl+j", up = "ctrl+k", right = "ctrl+l" }
-local nav_owners = {
-  left = { nvim = true },
-  right = { nvim = true },
-  down = { nvim = true, pi = true },
-  up = { nvim = true, pi = true },
-}
+local shells = { zsh = true, bash = true, sh = true, fish = true }
+local function owns_key(direction, name)
+  if direction == "down" or direction == "up" then
+    return not shells[name]
+  end
+  return name == "nvim"
+end
 rex.action{
   name = "smart_focus",
   title = "Focus Pane or Pass Key",
@@ -41,7 +43,7 @@ rex.action{
   run = function(ctx, args)
     local proc = ctx.block_id and rex.block.call("com.superlogical.terminal", "process", { block_id = ctx.block_id })
     local name = proc and proc.foreground and proc.foreground.name
-    if name and nav_owners[args.direction][name] then
+    if name and owns_key(args.direction, name) then
       rex.client.queue("pane.send_key", { key = nav_keys[args.direction] })
     else
       rex.client.queue("pane.focus", { direction = args.direction })
@@ -52,87 +54,84 @@ for direction, key in pairs(nav_keys) do
   rex.bind(key, "smart_focus", { direction = direction })
 end
 
--- Sesh runs the picker, the URL picker and "last session". Its pins come
--- from ~/.config/sesh/sesh.toml. Rex runs actions with a
--- bare PATH, so every path here is absolute.
-local home = "{{ .chezmoi.homeDir }}"
-local sesh = home .. "/.local/share/mise/shims/sesh"
-local picker = home .. "/.config/sesh/scripts/picker.sh"
-local rex_dir = home .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
-local sesh_path = home .. "/.local/share/mise/shims:" .. rex_dir .. ":/usr/bin:/bin:/usr/sbin:/sbin"
-
--- REX_BLOCK names the pane sesh acts for, and SESH_REX_CLIENT names the Rex
--- app that pressed the key, so the switch lands in that app. false removes one.
-local function sesh_env(ctx)
-  return {
-    HOME = home,
-    PATH = sesh_path,
-    REX_BLOCK = ctx.block_id or false,
-    SESH_REX_CLIENT = ctx.client_id or false,
-  }
-end
-
--- Runs sesh and returns its stdout. A failure is raised so Rex shows it.
-local function run_sesh(ctx, args)
-  local r, err = rex.exec({ sesh, unpack(args) }, { env = sesh_env(ctx), timeout = 10 })
-  if r == nil then error(err, 0) end
-  if not r.ok then error(r.stderr ~= "" and r.stderr or ("sesh " .. args[1] .. " failed"), 0) end
-  return r.stdout
-end
-
--- Runs argv in a floating layer over the window, with the same variables as
--- run_sesh. The layer closes when argv exits.
-local function popup(ctx, argv, bounds)
-  local command = { "env" }
-  for name, value in pairs(sesh_env(ctx)) do
-    if value then command[#command + 1] = name .. "=" .. value end
-  end
-  for _, arg in ipairs(argv) do command[#command + 1] = arg end
-  local layer, err = rex.session.new_layer{
-    session_id = ctx.session_id,
-    bounds = bounds,
-    focus = true,
-    layout = rex.layout.block{
-      flavor = "com.superlogical.terminal.shell",
-      options = { command = command },
-    },
-  }
-  if layer == nil then error(err, 0) end
-end
-
-rex.action{
-  name = "sesh_pick",
-  title = "Sesh Picker",
-  category = "Sessions",
-  run = function(ctx)
-    popup(ctx, { picker }, { 0.1, 0.1, 0.8, 0.8 })
-  end,
+-- Project picker. Pins are copied from the sesh and herdr-plus project
+-- files for this machine's role; Rex does not read those files.
+local projects = {
+  { "dotfiles", "~/{{ .chezmoi_dir }}" },
+  { "nvim-config", "~/.config/nvim" },
+  { "tmux-config", "~/{{ .chezmoi_dir }}/dot_config/tmux" },
+  { "herdr-config", "~/.config/herdr/" },
+{{- if .personal }}
+  { "homelab", "~/{{ .code_dir }}/homelab/ansible/homelab" },
+  { "pi-config", "~/.pi" },
+  { "claude-config", "~/.claude" },
+  { "hermes-config", "~/{{ .code_dir }}/homelab/local-stdy01-docker" },
+  { "hermes-folder", "~/Agents/hermes/" },
+{{- end }}
+{{- if .work }}
+  { "steady-servers", "~/{{ .code_dir }}/work/ansible/steady-servers" },
+{{- end }}
+{{- if .homelab }}
+  { "home", "~" },
+{{- if stat "/opt/docker/compose" }}
+  { "docker", "/opt/docker" },
+{{- else }}
+  { "docker", "~/docker/compose" },
+{{- end }}
+  { "opt", "/opt" },
+{{- end }}
 }
 
+local function expand(path)
+  if path:sub(1, 1) == "~" then return os.getenv("HOME") .. path:sub(2) end
+  return path
+end
+
+-- Each project gets its own session named after it, as sesh did. Picking a
+-- project whose session already exists switches to it. Rex's built-in Go to
+-- Directory stays on shift+cmd+g.
 rex.action{
-  name = "sesh_url",
-  title = "Sesh Open URLs",
-  category = "Sessions",
-  run = function(ctx)
-    if run_sesh(ctx, { "url", "--list" }):match("^%s*$") then
-      error("No URLs in this pane", 0)
+  name = "project_picker",
+  title = "Open Project…",
+  run = function(ctx, args)
+    local items, dirs = {}, {}
+    for _, project in ipairs(projects) do
+      dirs[project[1]] = expand(project[2])
+      items[#items + 1] = {
+        id = project[1],
+        title = project[1],
+        subtitle = project[2],
+        icon = "folder",
+      }
     end
-    popup(ctx, { sesh, "url" }, { 0.25, 0.1, 0.5, 0.8 })
+    local name, why = rex.ui.pick{
+      title = "Open project",
+      placeholder = "Filter projects",
+      items = items,
+    }
+    if name == nil then
+      if why ~= "cancelled" then rex.log("warn", "project_picker: " .. why) end
+      return
+    end
+    for _, session in ipairs(rex.call("session.list", {}).sessions) do
+      if session.label == name then
+        rex.client.queue("session.select", { session_id = session.session_id })
+        return
+      end
+    end
+    local created = rex.call("session.create", {
+      label = name,
+      initial_windows = { {
+        layout = rex.layout.block{
+          flavor = "com.superlogical.terminal.shell",
+          options = { cwd = dirs[name] },
+        },
+      } },
+    })
+    rex.client.queue("session.select", { session_id = created.session_id })
   end,
 }
-
-rex.action{
-  name = "sesh_last",
-  title = "Sesh Last Session",
-  category = "Sessions",
-  run = function(ctx)
-    run_sesh(ctx, { "last" })
-  end,
-}
-
-rex.bind("ctrl+b>shift+k", "sesh_pick")
-rex.bind("ctrl+b>shift+l", "sesh_last")
-rex.bind("ctrl+b>u", "sesh_url")
+rex.bind("ctrl+b>shift+k", "project_picker")
 
 -- Herdr
 rex.bind("ctrl+b>r", "client.config.reload")
@@ -142,6 +141,19 @@ rex.bind("ctrl+b>p", "client.tab.previous")
 rex.bind("ctrl+shift+h", "client.tab.previous")
 rex.bind("ctrl+b>n", "client.tab.next")
 rex.bind("ctrl+shift+l", "client.tab.next")
+-- Herdr's prefix+L toggled the last workspace. Stepping back to the last
+-- focused block outside this session toggles between the two most recent.
+rex.action{
+  name = "last_session",
+  title = "Go to Last Session",
+  run = function(ctx, args)
+    local back = rex.call("focus_history.reverse", { not_session_id = ctx.session_id })
+    if back.reversed then
+      rex.client.queue("session.select", { session_id = back.session_id, window_id = back.window_id })
+    end
+  end,
+}
+rex.bind("ctrl+b>shift+l", "last_session")
 
 -- Reorder sessions in the sidebar and session picker.
 rex.action{
