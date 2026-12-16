@@ -789,9 +789,15 @@ Host example-personal-host
   HostName 192.0.2.10
   Port 2222
 SSH
+# Keep only the fixture's SSH includes, never the machine's Docker or Colima config.
 chezmoi execute-template < "$source_root/private_dot_ssh/config.tmpl" |
-  awk -v config_dir="$routing_dir" '$1 == "Include" {$2 = config_dir "/*.conf"} {print}' \
-    > "$routing_home/.ssh/config"
+  awk -v config_dir="$routing_dir" '
+    $1 == "Include" {
+      if ($2 == "~/.ssh/config.d/*.conf") printf "Include \"%s/*.conf\"\n", config_dir
+      next
+    }
+    { print }
+  ' > "$routing_home/.ssh/config"
 ssh -G -F "$routing_home/.ssh/config" git@github.com > "$tmpdir/github-effective.conf" 2>/dev/null
 assert_contains "$tmpdir/github-effective.conf" 'hostname ssh.github.com'
 assert_contains "$tmpdir/github-effective.conf" 'port 443'

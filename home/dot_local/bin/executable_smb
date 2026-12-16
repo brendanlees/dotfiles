@@ -53,11 +53,11 @@ sync_config() (
 )
 
 source_key() {
-  local rest=${1#*//} host share decoded='' char
-  host=${rest%%/*}
-  host=${host##*@}
+  local rest=${1#*//} authority share decoded='' char
+  authority=${rest%%/*}
+  [[ $2 == account ]] || authority=${authority##*@}
   share=${rest#*/}
-  [[ $share != "$rest" && -n $host && -n $share && $share != */* ]] || return 1
+  [[ $share != "$rest" && -n ${authority##*@} && -n $share && $share != */* ]] || return 1
   # Only decode the share segment, once, after parsing the authority.
   while [[ $share =~ ^([^%]*)%([[:xdigit:]]{2})(.*)$ ]]; do
     [[ ${BASH_REMATCH[2]} != 00 ]] || return 1
@@ -65,14 +65,15 @@ source_key() {
     decoded+="${BASH_REMATCH[1]}$char"
     share=${BASH_REMATCH[3]}
   done
-  printf '%s' "$host/$decoded$share" | LC_ALL=C tr '[:upper:]' '[:lower:]'
+  printf '%s' "$authority/$decoded$share" | LC_ALL=C tr '[:upper:]' '[:lower:]'
 }
 
 refresh_mounts() { mounts=$(mount) || fail 'could not read the mount table'; }
 
 find_mount() {
-  local want line src key
-  want=$(source_key "$1") || fail 'invalid SMB source'
+  local authority=${1#smb://} scope=share want line src key
+  if [[ ${authority%%/*} == *@* ]]; then scope=account; fi
+  want=$(source_key "$1" "$scope") || fail 'invalid SMB source'
   mountpoint=''
   while IFS= read -r line; do
     case $line in
@@ -80,7 +81,7 @@ find_mount() {
       *) continue ;;
     esac
     src=${line%% on /*}
-    key=$(source_key "$src") || continue
+    key=$(source_key "$src" "$scope") || continue
     [[ $key == "$want" ]] || continue
     [[ -z $mountpoint ]] || fail 'more than one mount matches this share; unmount the intended volume in Finder'
     # Use the same separator as the source split, even if the share contains " on ".
@@ -91,13 +92,30 @@ find_mount() {
 
 ensure_mounted() {
   [[ -z $mountpoint ]] || return 0
-  local host=${url#smb://}
-  host=${host%%/*}
-  host=${host##*@}
+  local authority=${url#smb://} host
+  authority=${authority%%/*}
+  host=${authority##*@}
   nc -z -G 2 "$host" 445 >/dev/null 2>&1 || fail 'server did not accept a connection on TCP port 445'
-  # Pass the URL as data, not AppleScript source. Authentication is left to macOS.
-  osascript -e 'on run argv' -e 'mount volume (item 1 of argv)' -e 'end run' "$url" >/dev/null ||
-    fail 'mount failed'
+  # Pass the URL as data and leave authentication to macOS on both paths.
+  if [[ $authority == *@* ]]; then
+    osascript -l JavaScript - "$url" >/dev/null 2>&1 <<'JXA' || fail 'mount failed'
+ObjC.import('Foundation');
+ObjC.import('NetFS');
+
+function run(argv) {
+  // NetFS.framework/Headers/NetFS.h: open a fresh session via NetAuth at the default mount point.
+  const url = $.NSURL.URLWithString(argv[0]);
+  const openOptions = $.NSMutableDictionary.dictionary;
+  openOptions.setObjectForKey($.NSNumber.numberWithBool(true), $.kNetFSForceNewSessionKey);
+  openOptions.setObjectForKey($.kNAUIOptionAllowUI, $.kNAUIOptionKey);
+  const status = $.NetFSMountURLSync(url, null, null, null, openOptions, null, Ref());
+  if (status !== 0) throw new Error('NetFS mount failed');
+}
+JXA
+  else
+    osascript -e 'on run argv' -e 'mount volume (item 1 of argv)' -e 'end run' "$url" >/dev/null 2>&1 ||
+      fail 'mount failed'
+  fi
   refresh_mounts
   find_mount "$url"
   [[ -n $mountpoint ]] || fail 'macOS did not report a matching SMB mount'
