@@ -1,4 +1,6 @@
 #!/bin/sh
+# Stop on a failed install so chezmoi does not record this run as done and skip the retry.
+set -e
 # managed by chezmoi - re-runs when packages-darwin.yml changes
 
 {{- $brews := fromJson (includeTemplate ".chezmoitemplates/merge-by-role.tmpl" (list .brews .)) }}
