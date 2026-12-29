@@ -1,13 +1,21 @@
 #!/bin/sh
+# Stop on a failed install so chezmoi does not record this run as done and skip the retry.
+set -e
 # managed by chezmoi - re-runs when packages-darwin.yml changes
 
 {{- $casks := fromJson (includeTemplate ".chezmoitemplates/merge-by-role.tmpl" (list .casks .)) }}
 {{- $pinnedCasks := fromJson (includeTemplate ".chezmoitemplates/merge-by-role.tmpl" (list .pinnedCasks .)) }}
+{{- range $pinnedCasks }}{{ $casks = without $casks . }}{{ end }}
 
 {{- if $casks }}
 brew install --cask --adopt {{ $casks | join " " }}
 {{- end }}
 
+{{- if $pinnedCasks }}
+
+# brew install --cask fails on a pinned cask once a newer version is out, so pinned casks are installed only when missing.
 {{- range $pinnedCasks }}
-brew pin {{ . }}
+brew list --cask {{ . }} >/dev/null 2>&1 || brew install --cask --adopt {{ . }}
+brew pin --cask {{ . }}
+{{- end }}
 {{- end }}
