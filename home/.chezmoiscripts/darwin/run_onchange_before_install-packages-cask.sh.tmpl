@@ -11,8 +11,11 @@ set -e
 brew install --cask --adopt {{ $casks | join " " }}
 {{- end }}
 
-# Pinned casks fail `brew install --cask` once outdated, so they are installed one at a time.
+{{- if $pinnedCasks }}
+
+# brew install --cask fails on a pinned cask once a newer version is out, so pinned casks are installed only when missing.
 {{- range $pinnedCasks }}
 brew list --cask {{ . }} >/dev/null 2>&1 || brew install --cask --adopt {{ . }}
 brew pin --cask {{ . }}
+{{- end }}
 {{- end }}
