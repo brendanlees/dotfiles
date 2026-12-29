@@ -20,6 +20,10 @@ with Path(os.environ['BREW_LOG']).open('a') as log:
     log.write(json.dumps(sys.argv[1:]) + '\n')
 if os.environ.get('FAIL_TRUST') == '1' and sys.argv[1] == 'trust':
     sys.exit(1)
+if os.environ.get('FAIL_CASK_INSTALL') == '1' and sys.argv[1:3] == ['install', '--cask']:
+    sys.exit(1)
+if sys.argv[1:2] == ['list'] and sys.argv[-1] not in os.environ.get('INSTALLED_CASKS', '').split():
+    sys.exit(1)
 PY
 chmod +x "$tmpdir/bin/brew"
 
@@ -140,4 +144,35 @@ assert [line.rsplit(' ', 1)[1] for line in commands] == expected, commands
 PY
 done
 
-echo 'Darwin tap approval and Windows package role/headless routing, deduplication and empty lists ok'
+# Pinned casks are installed only when missing; a failed main install stops the run before anything after it.
+cask_fixture='{"personal":true,"work":false,"homelab":false,"chezmoi":{"os":"darwin"},"casks":{"base":[],"personal":["fixture-app","fixture-pinned"],"work":[]},"pinnedCasks":{"base":[],"personal":["fixture-pinned"],"work":[]}}'
+render_template --override-data "$cask_fixture" \
+  --file "$source_root/.chezmoiscripts/darwin/run_onchange_before_install-packages-cask.sh.tmpl" >"$tmpdir/cask.sh"
+run_cask_script() {
+  : >"$tmpdir/brew.log"
+  env PATH="$tmpdir/bin:$PATH" BREW_LOG="$tmpdir/brew.log" "$@" sh "$tmpdir/cask.sh"
+}
+assert_brew_log() {
+  python3 - "$tmpdir/brew.log" "$1" <<'PY'
+import json
+import sys
+from pathlib import Path
+actual = [json.loads(line) for line in Path(sys.argv[1]).read_text().splitlines()]
+expected = json.loads(sys.argv[2])
+assert actual == expected, actual
+PY
+}
+# Missing pinned cask: the main install leaves it out, then it is installed and pinned.
+run_cask_script INSTALLED_CASKS=
+assert_brew_log '[["install","--cask","--adopt","fixture-app"],["list","--cask","fixture-pinned"],["install","--cask","--adopt","fixture-pinned"],["pin","--cask","fixture-pinned"]]'
+# Installed pinned cask: it is listed and pinned, not installed again.
+run_cask_script INSTALLED_CASKS=fixture-pinned
+assert_brew_log '[["install","--cask","--adopt","fixture-app"],["list","--cask","fixture-pinned"],["pin","--cask","fixture-pinned"]]'
+# Failed main install: the script exits non-zero and nothing after it runs.
+if run_cask_script INSTALLED_CASKS= FAIL_CASK_INSTALL=1; then
+  echo 'cask install must stop when the main install fails' >&2
+  exit 1
+fi
+assert_brew_log '[["install","--cask","--adopt","fixture-app"]]'
+
+echo 'Darwin tap approval, cask pin install and failure stop, Windows package role/headless routing, deduplication and empty lists ok'
