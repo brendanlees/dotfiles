@@ -133,14 +133,44 @@ mirrors `SGUI(KC_2)` / `SGUI(KC_3)` from QMK Layer 1 (macOS screenshot-style sho
 | /    | `=`         |
 | rsft | PgDn        |
 
-## setup
+## macOS setup
+
+kanata needs two things:
+
+- **Karabiner-Elements 17.0.0 or later** for its VirtualHIDDevice driver, which sends the keys. kanata 1.13 needs the driver protocol that Karabiner-Elements 17 ships. Karabiner-Elements 16.0.0 ships an older protocol, and kanata gets no output with it. kanata and Karabiner-Elements are both pinned in Homebrew, so upgrade them together (see below).
+- **kanata's own permissions:** Input Monitoring and Accessibility.
+
+install and start the service:
 
 ```sh
-brew install kanata
+brew install kanata   # the chezmoi brew script also pins it
 sudo ~/.config/kanata/scripts/setup-mac-service.sh
 ```
 
-then grant **Input Monitoring** permission in System Settings > Privacy & Security > Input Monitoring.
+the setup script does not start Karabiner's daemon. It stops with a message if **Karabiner-Elements Privileged Daemons v3** is not running. In that case, install Karabiner-Elements 17, enable **Karabiner-Elements Privileged Daemons v3** under Background App Activity in System Settings, and run the script again.
+
+grant kanata's two permissions in System Settings > Privacy & Security. Add kanata's resolved path, which `readlink -f /opt/homebrew/bin/kanata` prints (for example `/opt/homebrew/Cellar/kanata/1.13.0/bin/kanata`). macOS records that path, not the `/opt/homebrew/bin` symlink.
+
+- **Input Monitoring:** add the resolved path.
+- **Accessibility:** add the same path.
+
+then restart kanata: `sudo launchctl kickstart -k system/xbxd.kanata`. Until both permissions are granted, kanata exits at startup and launchd restarts it about every 10 seconds.
+
+notes:
+
+- **Do not grant Accessibility to `Karabiner-Core-Service`.** Karabiner asks for it, but kanata only needs the driver. Once that service has Accessibility, it starts its own keyboard grabber and takes the keyboard, so kanata gets no input. If it is already on, turn it off and run `sudo launchctl kickstart -k system/org.pqrs.service.daemon.Karabiner-Core-Service-v3`. Karabiner does not react to the permission being removed, so the restart is needed.
+- Input Monitoring may still list `karabiner_grabber` from older Karabiner versions. It does nothing with Karabiner-Elements 17, so ignore it.
+
+### upgrading kanata and Karabiner-Elements
+
+both are pinned, so `brew upgrade` skips them. Upgrade them together from a real terminal. Karabiner's uninstall script and installer run with sudo, which fails without a TTY.
+
+1. `brew unpin kanata karabiner-elements`
+2. `brew upgrade kanata karabiner-elements`
+3. If System Settings lists **Karabiner-Elements Privileged Daemons v3** as off under Background App Activity, turn it on.
+4. Grant kanata Input Monitoring and Accessibility again for the new resolved path.
+5. `sudo launchctl kickstart -k system/xbxd.kanata`
+6. `brew pin kanata karabiner-elements`
 
 ## service management
 

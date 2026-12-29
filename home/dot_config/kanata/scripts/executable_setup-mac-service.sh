@@ -6,21 +6,19 @@ set -euo pipefail
 echo "🔧 Setting up Kanata auto-start service..."
 echo ""
 
-# Ensure Karabiner virtual HID device daemon is running (required for kanata output)
-echo "0. Setting up Karabiner virtual HID device daemon (prerequisite)..."
-KARABINER_DAEMONS="/Library/Application Support/org.pqrs/Karabiner-Elements/Karabiner-Elements Privileged Daemons v2.app/Contents/MacOS/Karabiner-Elements Privileged Daemons v2"
-if [ ! -f "$KARABINER_DAEMONS" ]; then
-    echo "   ⚠️  Karabiner-Elements not found — install it first: brew install --cask karabiner-elements"
-    echo "      Kanata requires Karabiner-DriverKit-VirtualHIDDevice for key output."
+# kanata sends keys through the VirtualHIDDevice daemon that Karabiner-Elements 17
+# runs. This script does not start Karabiner's daemons; it only checks that one is up.
+echo "0. Checking Karabiner VirtualHIDDevice daemon (prerequisite)..."
+VHID_DAEMON="/Library/Application Support/org.pqrs/Karabiner-DriverKit-VirtualHIDDevice/Applications/Karabiner-VirtualHIDDevice-Daemon.app/Contents/MacOS/Karabiner-VirtualHIDDevice-Daemon"
+if ! pgrep -f "$VHID_DAEMON" > /dev/null 2>&1; then
+    echo "   ⚠️  Karabiner VirtualHIDDevice daemon is not running."
+    echo "      Install Karabiner-Elements 17 or later: brew install --cask karabiner-elements"
+    echo "      If it is already installed and older than 17, upgrade it as described in the README."
+    echo "      Then enable \"Karabiner-Elements Privileged Daemons v3\" under Background App Activity"
+    echo "      in System Settings, and run this script again."
     exit 1
 fi
-if pgrep -x karabiner_grabber > /dev/null 2>&1; then
-    echo "   ✓ Karabiner daemon already running"
-else
-    echo "   Starting Karabiner privileged daemons..."
-    sudo "$KARABINER_DAEMONS"
-    echo "   ✓ Karabiner daemon started"
-fi
+echo "   ✓ Karabiner VirtualHIDDevice daemon is running"
 echo ""
 
 # Stop any running kanata instances
@@ -88,13 +86,19 @@ fi
 echo ""
 echo "✅ Setup complete!"
 echo ""
+kanata_bin=$(readlink -f /opt/homebrew/bin/kanata 2>/dev/null || echo /opt/homebrew/bin/kanata)
 echo "📝 Next steps:"
-echo "   1. Grant Input Monitoring permission in System Settings"
-echo "      Settings > Privacy & Security > Input Monitoring"
-echo "      Add: /opt/homebrew/bin/kanata"
+echo "   1. Grant kanata both Input Monitoring and Accessibility in System Settings"
+echo "      Settings > Privacy & Security > Input Monitoring, and > Accessibility"
+echo "      Add this resolved path, not the /opt/homebrew/bin symlink:"
+echo "        $kanata_bin"
+echo "      Grant both again after every kanata upgrade."
+echo "      Do not give Accessibility to Karabiner-Core-Service: it takes over the keyboard."
 echo ""
-echo "   2. Test your homerow mods and function keys"
+echo "   2. Restart kanata after granting: sudo launchctl kickstart -k system/xbxd.kanata"
 echo ""
-echo "   3. Check logs if something doesn't work:"
+echo "   3. Test your homerow mods and function keys"
+echo ""
+echo "   4. Check logs if something doesn't work:"
 echo "      sudo tail -f /Library/Logs/Kanata/kanata.err.log"
 echo ""

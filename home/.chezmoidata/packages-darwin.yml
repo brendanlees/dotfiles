@@ -91,6 +91,14 @@ brews:
     - nss
     - wp-cli
 
+# Formulae held at the installed version. kanata must move with Karabiner-Elements
+# (see home/dot_config/kanata/README.md), so a plain brew upgrade must not touch it.
+pinnedFormulae:
+  base: []
+  personal:
+    - kanata
+  work: []
+
 mas:
   base: []
   personal:
