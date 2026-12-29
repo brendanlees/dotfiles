@@ -136,10 +136,10 @@ casks:
     - hammerspoon
     - home-assistant
     - karabiner-elements
-    - ledger-live
+    - ledger-wallet
     - micro-snitch
     - mullvad-vpn
-    - tailscale
+    - tailscale-app
     - upscayl
     - veracrypt
     - windows-app
@@ -155,9 +155,9 @@ casks:
     - notion
     - obsidian
     - termius
-    - todoist
+    - todoist-app
     - zoom
-    - balenaetcher
+    - etcher
     - db-browser-for-sqlite
     - figma
     - firefox
@@ -168,7 +168,6 @@ casks:
     - ente-auth
     - homerow
     - flux-app
-    - font-monaspace-nerd-font
     - font-monaspice-nerd-font
     - font-noto-sans-symbols-2
     - font-sketchybar-app-font
