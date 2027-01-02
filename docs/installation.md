@@ -79,4 +79,3 @@ some CLIs ship their own version-matched skills instead:
 
 - `cua-driver skills install` links the Cua Driver skill pack into detected agents.
 - `crabbox init` adds a repo-local Crabbox skill; `crabbox --skill` prints it.
-- `herdr --skill` prints the Herdr skill.

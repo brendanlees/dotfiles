@@ -1,6 +1,6 @@
 # themes
 
-a single `theme` key in `home/.chezmoidata/defaults.yml` drives colors across ghostty, pi, claude code, herdr, tmux, nvim, btop, bat, starship, glow, zed, atuin, vicinae, rex and sketchybar. the tracked default is `moonfly`; an existing host-local override still takes precedence.
+a single `theme` key in `home/.chezmoidata/defaults.yml` drives colors across ghostty, pi, claude code, tmux, nvim, btop, bat, starship, glow, zed, atuin, vicinae, rex and sketchybar. the tracked default is `moonfly`; an existing host-local override still takes precedence.
 
 ## switching
 
@@ -17,7 +17,7 @@ the picker's right-hand pane previews the highlighted theme. It paints a short p
 
 the script writes the choice to `home/.chezmoidata/local.yml`, applies configuration with `--exclude=scripts,externals`, then runs only the Pi and Claude Code theme hooks for the current OS. It does not install packages, update plugins or sync private repositories.
 
-tmux, ghostty, herdr, rex, borders, sketchybar, nvim and claude code are live-reloaded where available.
+tmux, ghostty, rex, borders, sketchybar, nvim and claude code are live-reloaded where available.
 
 a few apps need a manual restart to pick up the new theme:
 
@@ -37,10 +37,6 @@ the private Pi repository owns settings, packages and extensions. dotfiles do no
 on personal machines, dotfiles generate one custom theme at `~/.claude/themes/chezmoi.json`, selected in the private `~/.claude/settings.json` as `"theme": "custom:chezmoi"`. the template maps the palette onto [Claude Code's theme tokens](https://code.claude.com/docs/en/terminal-config); diff colors stay on the `dark` base because the palette has no tinted diff backgrounds. Claude Code watches its themes folder, so open sessions recolor after `theme <name>`. if `~/.claude/themes/` did not exist when a session started, that session needs one restart.
 
 as with pi, the writer runs after the `.claude` external checkout, and the generated file is gitignored in the private repository.
-
-### herdr
-
-herdr uses a chezmoi-generated config at `~/.config/herdr/config.toml`. The template maps the active semantic palette directly onto herdr's custom theme tokens, with the host terminal theme as the fallback.
 
 ### atuin
 
@@ -111,7 +107,6 @@ After rendering, `theme` shows both diff stats and asks once before committing. 
 | `home/.chezmoitemplates/claude-theme.json.tmpl`                               | shared source for the generated claude code theme                                       |
 | `home/dot_config/atuin/themes/chezmoi.toml.tmpl`                              | generated Atuin theme using the active shared palette                                   |
 | `home/dot_config/chezmoi-theme/rex/chezmoi.tmpl`                              | Ghostty-format 16-colour approximation of the active palette, imported into Rex         |
-| `home/dot_config/herdr/config.toml.tmpl`                                      | tmux-compatible herdr keys and generated custom palette                                 |
 | `home/.chezmoiscripts/run_onchange_after_configure-pi-theme.py.tmpl`          | posix atomic writer for `~/.pi/agent/themes/chezmoi.json` after the `.pi` external sync |
 | `home/.chezmoiscripts/windows/run_onchange_after_configure-pi-theme.ps1.tmpl` | windows atomic writer for the same generated runtime theme                              |
 | `~/.pi/agent/themes/chezmoi.json`                                             | pi generated runtime output (gitignored)                                                |
