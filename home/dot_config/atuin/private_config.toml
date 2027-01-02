@@ -285,7 +285,8 @@ autostart = true
 # sync_frequency = 300
 
 ## Keep the Unix socket independent of TMPDIR, which can differ between
-## terminal multiplexers and GUI shells. Otherwise each history hook waits for a daemon it cannot find.
+## terminal multiplexers and GUI shells. Otherwise each history hook waits
+## for a daemon it cannot find.
 ## Windows uses tcp_port instead.
 socket_path = "~/.local/share/atuin/atuin.sock"
 
