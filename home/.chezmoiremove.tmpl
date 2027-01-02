@@ -25,3 +25,11 @@ AppData/Roaming/alacritty/alacritty.toml
 {{ if or (ne .chezmoi.os "darwin") (not .personal) }}
 .config/sketchybar
 {{ end }}
+# Herdr is retired. Remove only the files chezmoi wrote; Herdr's own runtime
+# state, logs and plugin checkouts under ~/.config/herdr stay put.
+.config/herdr/config.toml
+.config/herdr/pi-navigation.sh
+.config/herdr/plugins/config/cloudmanic.herdr-plus/projects/*.toml
+.config/herdr/plugins/config/herdr-navigator/config.toml
+.config/herdr/plugins/config/worktrunk/config.toml
+.local/state/chezmoi/herdr-plugins.txt
