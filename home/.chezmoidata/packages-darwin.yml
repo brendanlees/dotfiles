@@ -74,13 +74,13 @@ brews:
     - mactop
     - macfuse
     - syncthing
-    - tldr
+    - tlrc
     - worktrunk
     - yt-dlp
     - felixkratz/formulae/borders
     - felixkratz/formulae/sketchybar
     - qmk/qmk/qmk
-    - gromgit/brewtils/taproom
+    - taproom
     - bskaplou/tap/vitaly
 
   work:
