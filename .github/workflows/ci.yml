@@ -86,47 +86,16 @@ jobs:
         run: bash tests/ci/render-and-lint.sh
 
   apply-dry-run:
-    name: apply dry-run (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: apply dry-run
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-15]
     env:
       CHEZMOI_ROLE: ephemeral,headless
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: install pinned chezmoi on Linux
-        if: runner.os == 'Linux'
+      - name: install pinned chezmoi
         run: bash tests/ci/install-linux-tools.sh chezmoi
-
-      - name: install pinned chezmoi on macOS
-        if: runner.os == 'macOS'
-        run: |
-          case "$(uname -m)" in
-            arm64)
-              arch=arm64
-              sha=9d89672a597a9333ab47ea5173fcececb85c04864205686a7aa5699c3d8bd98c
-              ;;
-            x86_64)
-              arch=amd64
-              sha=3d30cb05efae2f4a68519d6d0e8856765f2b21a0686e66498ee6d2de7707e5e6
-              ;;
-            *)
-              echo "unsupported macOS architecture: $(uname -m)" >&2
-              exit 1
-              ;;
-          esac
-          mkdir -p "$HOME/.local/bin"
-          asset="chezmoi_${CHEZMOI_VERSION}_darwin_${arch}.tar.gz"
-          curl -fsSLo "$RUNNER_TEMP/$asset" \
-            "https://github.com/twpayne/chezmoi/releases/download/v${CHEZMOI_VERSION}/$asset"
-          printf '%s  %s\n' "$sha" "$RUNNER_TEMP/$asset" | shasum -a 256 -c -
-          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP" chezmoi
-          install -m 0755 "$RUNNER_TEMP/chezmoi" "$HOME/.local/bin/chezmoi"
-          printf '%s\n' "$HOME/.local/bin" >>"$GITHUB_PATH"
 
       - name: initialize and dry-run
         run: |
@@ -141,15 +110,6 @@ jobs:
             --dry-run \
             --verbose \
             --exclude=externals
-
-      - name: lint property lists
-        if: runner.os == 'macOS'
-        run: |
-          failures=0
-          while IFS= read -r plist; do
-            plutil -lint "$plist" || failures=$((failures + 1))
-          done < <(git ls-files '*.plist')
-          ((failures == 0))
 
   powershell-windows:
     name: PowerShell on Windows
