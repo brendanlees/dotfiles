@@ -132,7 +132,7 @@ export STARSHIP_CONFIG="$XDG_CONFIG_HOME/starship/starship.toml"
 {{- if and .personal (not .headless) (eq .chezmoi.os "darwin") }}
 _starship_ftl_active=0
 # FTL holds output until the first prompt, which `zsh -c` never draws, so a
-# launcher's `zsh -lic 'exec herdr'` would render into FTL's log instead.
+# launcher started with `zsh -lic` would render into FTL's log instead.
 if [[ ${STARSHIP_FTL:-1} == 1 && -o interactive && -o zle && -t 1 && $TERM != dumb ]] &&
    (( ! ${+ZSH_EXECUTION_STRING} && _zinit_available && $+commands[starship] )); then
   zinit ice ver"ee349a85b9e9ed4b5e3aac1d8d44a58a0fc87926"
@@ -249,44 +249,8 @@ esac
 # oMLX: CLI shim path end
 
 # dumb/fun stuff
-# Herdr exposes pane split/zoom through its CLI. Sidebar visibility is a
-# client-side keybinding, so use macOS accessibility events for its Ctrl-b, b
-# toggle while keeping tmux and plain-terminal behavior unchanged.
 matrix() {
-  if [[ "${HERDR_ENV:-}" == 1 ]]; then
-    local herdr_bin="${HERDR_BIN_PATH:-herdr}"
-    local pane_id
-
-    pane_id=$(
-      "$herdr_bin" pane split --current --direction right --no-focus |
-        python3 -c 'import json, sys; print(json.load(sys.stdin)["result"]["pane"]["pane_id"])'
-    ) || return 1
-    [[ -n "$pane_id" ]] || return 1
-
-    if ! "$herdr_bin" pane zoom "$pane_id" --on >/dev/null; then
-      "$herdr_bin" pane close "$pane_id" >/dev/null 2>&1 || true
-      return 1
-    fi
-
-    # Herdr has no CLI/API operation for the client-local sidebar toggle.
-    osascript \
-      -e 'tell application "System Events" to keystroke "b" using {control down}' \
-      -e 'tell application "System Events" to keystroke "b"' \
-      >/dev/null 2>&1 || true
-
-    if ! "$herdr_bin" pane run "$pane_id" \
-      "cmatrix -C {{ $matrix_color }}; \"\${HERDR_BIN_PATH:-herdr}\" pane zoom ${pane_id} --off >/dev/null 2>&1; osascript -e 'tell application \"System Events\" to keystroke \"b\" using {control down}' -e 'tell application \"System Events\" to keystroke \"b\"' >/dev/null 2>&1 || true; exit"; then
-      "$herdr_bin" pane zoom "$pane_id" --off >/dev/null 2>&1 || true
-      "$herdr_bin" pane close "$pane_id" >/dev/null 2>&1 || true
-      osascript \
-        -e 'tell application "System Events" to keystroke "b" using {control down}' \
-        -e 'tell application "System Events" to keystroke "b"' \
-        >/dev/null 2>&1 || true
-      return 1
-    fi
-  else
-    osascript -e "tell application \"System Events\" to key code 36 using {command down}" && { [[ -n $TMUX ]] && tmux new-window cmatrix -C {{ $matrix_color }} || tmux new-session cmatrix -C {{ $matrix_color }}; }
-  fi
+  osascript -e "tell application \"System Events\" to key code 36 using {command down}" && { [[ -n $TMUX ]] && tmux new-window cmatrix -C {{ $matrix_color }} || tmux new-session cmatrix -C {{ $matrix_color }}; }
 }
 
 {{- end }}
@@ -302,7 +266,7 @@ _cached_eval wt wt command wt config shell init zsh
 # ai
 # ------------------------------------------
 
-hermes() { HERDR_AGENT=hermes docker exec -u hermes -it hermes /opt/hermes/.venv/bin/hermes "$@"; }
+hermes() { docker exec -u hermes -it hermes /opt/hermes/.venv/bin/hermes "$@"; }
 
 # ------------------------------------------
 # bindings

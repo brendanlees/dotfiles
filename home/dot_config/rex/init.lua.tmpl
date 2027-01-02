@@ -1,9 +1,9 @@
--- Migrated from tmux, Herdr and Ghostty. Prefix is ctrl+b.
+-- Migrated from tmux and Ghostty. Prefix is ctrl+b.
 
 -- Let programs that use ctrl+b themselves still receive it.
 rex.bind("ctrl+b>ctrl+b", "pane.send_key", { key = "ctrl+b" })
 
--- tmux (Herdr wins on keys both bind, by decision)
+-- tmux
 rex.bind("ctrl+b>j", "pane.resize", { amount = 5, direction = "down" })
 rex.bind("ctrl+b>k", "pane.resize", { amount = 5, direction = "up" })
 rex.bind("ctrl+b>l", "pane.resize", { amount = 5, direction = "right" })
@@ -54,13 +54,12 @@ for direction, key in pairs(nav_keys) do
   rex.bind(key, "smart_focus", { direction = direction })
 end
 
--- Project picker. Pins are copied from the sesh and herdr-plus project
--- files for this machine's role; Rex does not read those files.
+-- Project picker. Pins are copied from the sesh project files for this
+-- machine's role; Rex does not read those files.
 local projects = {
   { "dotfiles", "~/{{ .chezmoi_dir }}" },
   { "nvim-config", "~/.config/nvim" },
   { "tmux-config", "~/{{ .chezmoi_dir }}/dot_config/tmux" },
-  { "herdr-config", "~/.config/herdr/" },
 {{- if .personal }}
   { "homelab", "~/{{ .code_dir }}/homelab/ansible/homelab" },
   { "pi-config", "~/.pi" },
@@ -133,7 +132,6 @@ rex.action{
 }
 rex.bind("ctrl+b>shift+k", "project_picker")
 
--- Herdr
 rex.bind("ctrl+b>r", "client.config.reload")
 rex.bind("ctrl+b>c", "client.tab.new")
 rex.bind("ctrl+b>,", "client.tab.rename")
@@ -141,8 +139,8 @@ rex.bind("ctrl+b>p", "client.tab.previous")
 rex.bind("ctrl+shift+h", "client.tab.previous")
 rex.bind("ctrl+b>n", "client.tab.next")
 rex.bind("ctrl+shift+l", "client.tab.next")
--- Herdr's prefix+L toggled the last workspace. Stepping back to the last
--- focused block outside this session toggles between the two most recent.
+-- Stepping back to the last focused block outside this session toggles
+-- between the two most recent.
 rex.action{
   name = "last_session",
   title = "Go to Last Session",
@@ -180,7 +178,7 @@ rex.action{
 }
 rex.bind("ctrl+shift+j", "move_session", { direction = "down" })
 rex.bind("ctrl+shift+k", "move_session", { direction = "up" })
--- Stands in for Herdr's prefix+t "jump to anything".
+-- Jump to any pane.
 rex.bind("ctrl+b>g", "pane.go_to")
 rex.bind("ctrl+b>b", "client.sidebar.toggle")
 rex.bind("ctrl+b>shift+n", "session.new")

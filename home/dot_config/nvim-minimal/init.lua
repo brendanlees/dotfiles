@@ -40,9 +40,9 @@ o.completeopt = "menuone,noselect,popup"
 -- As in the full config, yanks and deletes go to the system clipboard. There is
 -- no display server over SSH, and tmux can hide the terminal's OSC 52 support
 -- from detection, so copy with OSC 52 explicitly.
--- Reads are never sent to the terminal: Herdr doesn't answer them, so every
--- put would stall for up to 10 seconds, and tmux answers only from its own
--- buffers. Puts reuse Neovim's last copy; paste text copied elsewhere with the
+-- Reads are never sent to the terminal: some terminals don't answer them, so
+-- every put would stall for up to 10 seconds, and tmux answers only from its
+-- own buffers. Puts reuse Neovim's last copy; paste text copied elsewhere with the
 -- terminal's paste key.
 o.clipboard = "unnamedplus"
 local osc52 = require "vim.ui.clipboard.osc52"

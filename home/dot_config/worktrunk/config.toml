@@ -76,9 +76,7 @@ exclude = [".mise/"]
 [post-switch]
 multiplexer-rename = '''
 set -eu
-if [ "${HERDR_ENV:-}" = 1 ]; then
-  herdr tab rename "$HERDR_TAB_ID" {{ branch | sanitize }}
-elif [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ]; then
+if [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ]; then
   tmux rename-window -t "$TMUX_PANE" {{ branch | sanitize }}
 fi
 '''
@@ -86,12 +84,7 @@ fi
 [post-start]
 multiplexer-split = '''
 set -eu
-if [ "${HERDR_ENV:-}" = 1 ]; then
-  PANE_COUNT=$(herdr tab get "$HERDR_TAB_ID" | jq -er '.result.tab.pane_count')
-  if [ "$PANE_COUNT" -eq 1 ]; then
-    herdr pane split --pane "$HERDR_PANE_ID" --direction right --cwd {{ worktree_path }} --no-focus
-  fi
-elif [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ]; then
+if [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ]; then
   PANE_COUNT=$(tmux display-message -p -t "$TMUX_PANE" '#{window_panes}')
   if [ "$PANE_COUNT" -eq 1 ]; then
     tmux split-window -h -d -t "$TMUX_PANE" -c {{ worktree_path }}
