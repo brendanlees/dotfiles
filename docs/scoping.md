@@ -63,7 +63,7 @@ run this as the intended dotfiles owner. an existing checkout can be reinitializ
 
 ## servers
 
-headless homelab Linux hosts, outside the `minimal` role, use `nvim-minimal` instead of AstroNvim and a lean mise toolset. They keep the shell, lazygit, lazydocker and admin CLIs, and add Node and npm language servers for YAML, Compose, Bash, JSON and Dockerfiles. Rust, Go and desktop tools stay on desktops, where Rust builds Neovim and Herdr extensions. `.chezmoitemplates/server-profile.tmpl` holds the condition; `.chezmoiignore` repeats it because some test fixtures do not copy the templates directory.
+headless homelab Linux hosts, outside the `minimal` role, use `nvim-minimal` instead of AstroNvim and a lean mise toolset. They keep the shell, lazygit, lazydocker and admin CLIs, and add Node and npm language servers for YAML, Compose, Bash, JSON and Dockerfiles. Rust and desktop tools stay on desktops, where Rust builds Neovim. `.chezmoitemplates/server-profile.tmpl` holds the condition; `.chezmoiignore` repeats it because some test fixtures do not copy the templates directory.
 
 root on a server installs only Neovim through mise and keeps the full zsh config, whose aliases skip tools that are not installed. Dropping a tool from these lists does not uninstall it; the homelab Ansible update run removes the leftovers.
 

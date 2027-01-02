@@ -84,7 +84,7 @@ In the `ftl` shell:
    bindkey -M viins '^[[A'
    ```
    Expect `popup=false` and Atuin widgets.
-5. Check Tab/fzf-tab and syntax highlighting. Resize a narrow window; try a long wrapped command, a cancelled search and fast Enter/Ctrl-C sequences. Repeat the launcher in Ghostty and Herdr. No actual tmux-popup transport is exercised because the launcher does not inherit TMUX.
+5. Check Tab/fzf-tab and syntax highlighting. Resize a narrow window; try a long wrapped command, a cancelled search and fast Enter/Ctrl-C sequences. Repeat the launcher in Ghostty and tmux. No actual tmux-popup transport is exercised because the launcher does not inherit TMUX.
 6. Compare with `off`. If flicker, lost input, duplicate prompts or broken widgets appear only with FTL, retain the tuning changes but leave FTL disabled. Do not merely judge the time until the right prompt fills in.
 
 ### Reproducible warm benchmark

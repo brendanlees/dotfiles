@@ -21,26 +21,21 @@ render_ignore work      '{"personal":false,"work":true,"homelab":false,"ephemera
 render_ignore homelab   '{"personal":false,"work":false,"homelab":true,"ephemeral":false,"headless":true,"chezmoi":{"os":"linux"}}'
 render_ignore windows   '{"personal":true,"work":false,"homelab":false,"ephemeral":false,"headless":false,"chezmoi":{"os":"windows"}}'
 
-personal_project='.config/herdr/plugins/config/cloudmanic.herdr-plus/projects/personal-*.toml'
-work_project='.config/herdr/plugins/config/cloudmanic.herdr-plus/projects/work-*.toml'
-homelab_project='.config/herdr/plugins/config/cloudmanic.herdr-plus/projects/homelab-*.toml'
+personal_project='.config/sesh/configs/personal.toml'
+work_project='.config/sesh/configs/work.toml'
 
 assert_has ephemeral '.config/ghostty'
 assert_has ephemeral "$personal_project"
 assert_has ephemeral "$work_project"
-assert_has ephemeral "$homelab_project"
 
 assert_lacks personal "$personal_project"
 assert_has personal "$work_project"
-assert_has personal "$homelab_project"
 
 assert_has work "$personal_project"
 assert_lacks work "$work_project"
-assert_has work "$homelab_project"
 
 assert_has homelab "$personal_project"
 assert_has homelab "$work_project"
-assert_lacks homelab "$homelab_project"
 
 posix_private_helper='.local/bin/cz-private-agent-skills'
 windows_private_helper='.local/bin/cz-private-agent-skills.ps1'
